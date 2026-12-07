@@ -8,3 +8,6 @@ wa-auth-session/
 android/app/build/
 android/.gradle/
 android/local.properties
+.vite/
+.backups/
+*.bak
