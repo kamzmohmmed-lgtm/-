@@ -1,4 +1,4 @@
-name: Khidmati APK Build
+name: Khidmati App Build
 
 on:
   push:
@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
 
 jobs:
-  build-apk:
+  build:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout code
