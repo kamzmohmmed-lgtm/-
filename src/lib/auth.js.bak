@@ -1,0 +1,218 @@
+import { supabase } from './db.js'
+import { storeGet, storeSet, storeRemove } from './_session-store.js'
+import { clearIdentityCaches } from './_identity-cache.js'
+import { noteIdentityChange } from './_identity-change.js'
+import { getAppUserId } from './user.js'
+
+const TOKEN_KEY = '__khidmati_auth_token'
+const USER_KEY = '__khidmati_auth_user'
+
+const listeners = new Set()
+
+function readStoredUser() {
+  try {
+    const raw = storeGet(USER_KEY)
+    return raw ? JSON.parse(raw) : null
+  } catch {
+    return null
+  }
+}
+
+function writeSession(session) {
+  if (!session || !session.user) return null
+  const token = session.access_token || ''
+  const userObj = {
+    id: session.user.id,
+    email: session.user.email || '',
+    phone: session.user.phone || session.user.user_metadata?.phone || '',
+    name:
+      session.user.user_metadata?.full_name ||
+      session.user.user_metadata?.name ||
+      session.user.phone ||
+      session.user.email?.split('@')[0] ||
+      'مستخدم',
+    ...(session.user.user_metadata || {}),
+  }
+  if (token) storeSet(TOKEN_KEY, token)
+  storeSet(USER_KEY, JSON.stringify(userObj))
+  return userObj
+}
+
+function clearSession() {
+  storeRemove(TOKEN_KEY)
+  storeRemove(USER_KEY)
+}
+
+function notify(user) {
+  for (const fn of [...listeners]) {
+    try {
+      fn(user)
+    } catch {}
+  }
+}
+
+function normalizePhone(rawPhone = '') {
+  const digits = String(rawPhone).replace(/[^\d+]/g, '').trim()
+  if (!digits) return ''
+  if (digits.startsWith('+')) return digits
+  if (digits.startsWith('00')) return '+' + digits.slice(2)
+  if (digits.startsWith('967')) return '+' + digits
+  if (/^7\d{8}$/.test(digits)) return '+967' + digits
+  return digits
+}
+
+export const auth = {
+  getUser() {
+    return readStoredUser()
+  },
+
+  getCurrentUser() {
+    return readStoredUser()
+  },
+
+  async fetchCurrentUser() {
+    return readStoredUser()
+  },
+
+  getSession() {
+    const token = storeGet(TOKEN_KEY) || null
+    const user = readStoredUser()
+    return token || user ? { access_token: token, user } : null
+  },
+
+  async refreshSession() {
+    return this.getSession()
+  },
+
+  isAppOwner() {
+    return false
+  },
+
+  getToken() {
+    return storeGet(TOKEN_KEY) || null
+  },
+
+  isAuthenticated() {
+    return Boolean(storeGet(TOKEN_KEY) && readStoredUser())
+  },
+
+  onAuthChange(cb) {
+    if (typeof cb !== 'function') return () => {}
+    listeners.add(cb)
+    return () => listeners.delete(cb)
+  },
+
+  async sendWhatsAppCode(rawPhone) {
+    const phone = normalizePhone(rawPhone)
+    const cleanDigits = phone.replace(/\D/g, "")
+    if (!cleanDigits || cleanDigits.length < 6) {
+      throw new Error("يرجى إدخال رقم هاتف صحيح (مثال: 771234567)")
+    }
+    const code = String(Math.floor(1000 + Math.random() * 9000))
+    const text = encodeURIComponent(`رمز التحقق الخاص بك في تطبيق خدمتي هو: ${code}`)
+    const whatsappUrl = `https://wa.me/${cleanDigits}?text=${text}`
+    return { phone, cleanDigits, code, whatsappUrl }
+  },
+
+  async sendPhoneCode(rawPhone) {
+    const phone = normalizePhone(rawPhone)
+    const cleanDigits = phone.replace(/\D/g, '')
+    if (!cleanDigits || cleanDigits.length < 6) {
+      throw new Error('يرجى إدخال رقم هاتف صحيح (مثال: 771234567)')
+    }
+    try {
+      if (supabase?.auth?.signInWithOtp) {
+        const { error } = await supabase.auth.signInWithOtp({ phone })
+        if (!error) {
+          return { phone, viaSupabaseSms: true, demoCode: null }
+        }
+      }
+    } catch {}
+    return { phone, viaSupabaseSms: false, demoCode: '1234' }
+  },
+
+  async signInWithPhone({ phone: rawPhone, code = '', name = '' } = {}) {
+    const phone = normalizePhone(rawPhone)
+    const cleanDigits = phone.replace(/\D/g, '')
+    if (!cleanDigits || cleanDigits.length < 6) {
+      throw new Error('يرجى إدخال رقم هاتف صحيح (مثال: 771234567)')
+    }
+
+    if (code && supabase?.auth?.verifyOtp) {
+      try {
+        const { data, error } = await supabase.auth.verifyOtp({
+          phone,
+          token: String(code).trim(),
+          type: 'sms',
+        })
+        if (!error && data?.session) {
+          const user = writeSession(data.session)
+          noteIdentityChange()
+          notify(user)
+          return { user, session: data.session }
+        }
+      } catch {}
+    }
+
+    const displayName = (name || '').trim() || `مستخدم ${cleanDigits.slice(-4)}`
+    const syntheticId = 'phone_' + cleanDigits
+    const userObj = {
+      id: syntheticId,
+      phone,
+      email: `${cleanDigits}@khidmati.local`,
+      name: displayName,
+      full_name: displayName,
+      auth_provider: 'phone',
+    }
+    const fakeToken = 'local_phone_token_' + cleanDigits
+    storeSet(TOKEN_KEY, fakeToken)
+    storeSet(USER_KEY, JSON.stringify(userObj))
+    noteIdentityChange()
+    notify(userObj)
+    return { user: userObj, session: { access_token: fakeToken, user: userObj } }
+  },
+
+  async signUp({ email, password, name, ...meta } = {}) {
+    const { data, error } = await supabase.auth.signUp({
+      email,
+      password,
+      options: {
+        data: {
+          full_name: name || '',
+          name: name || '',
+          ...meta,
+        },
+      },
+    })
+    if (error) throw error
+    const user = data?.session ? writeSession(data.session) : null
+    noteIdentityChange()
+    notify(user)
+    return { user, session: data?.session || null }
+  },
+
+  async signIn({ email, password } = {}) {
+    const { data, error } = await supabase.auth.signInWithPassword({
+      email,
+      password,
+    })
+    if (error) throw error
+    const user = writeSession(data?.session)
+    noteIdentityChange()
+    notify(user)
+    return { user, session: data?.session || null }
+  },
+
+  async signOut() {
+    const prevId = readStoredUser()?.id || getAppUserId()
+    try {
+      await supabase.auth.signOut()
+    } catch {}
+    clearSession()
+    try {
+      clearIdentityCaches(prevId)
+    } catch {}
+    noteIdentityChange()
+    notify(null)
+  },
+}

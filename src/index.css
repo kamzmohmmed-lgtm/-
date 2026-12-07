@@ -1,0 +1,142 @@
+@import url('https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800;900&display=swap');
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+html, body {
+  overscroll-behavior: none;
+}
+
+:root {
+  --color-bg: 255 255 255;
+  --color-primary: 244 119 33;
+  --color-secondary: 23 43 58;
+
+  /* سلم البرتقالي — خدمتي */
+  --kh-o-50: #FFF5ED;
+  --kh-o-100: #FFE7D4;
+  --kh-o-200: #FFCBA6;
+  --kh-o-300: #FFAB74;
+  --kh-o-400: #FA8C3F;
+  --kh-o-500: #F47721;
+  --kh-o-600: #DC6412;
+  --kh-o-700: #B44E0B;
+  --kh-o-800: #8A3A08;
+  --kh-o-900: #5E2705;
+
+  /* سلم الكحلي */
+  --kh-n-50: #F3F6F9;
+  --kh-n-100: #E3EAF1;
+  --kh-n-200: #C5D3DF;
+  --kh-n-300: #94A9BB;
+  --kh-n-400: #5D7488;
+  --kh-n-500: #33506A;
+  --kh-n-600: #24405A;
+  --kh-n-700: #172B3A;
+  --kh-n-800: #101F2B;
+  --kh-n-900: #0A151D;
+
+  /* الأخضر + الذهبي + الكريمي */
+  --kh-g-50: #E8F8F1;
+  --kh-g-300: #6FD6AE;
+  --kh-g-500: #20A477;
+  --kh-g-700: #14795A;
+  --kh-gold: #E8B04B;
+  --kh-cream: #F7F5F2;
+
+  --sat: env(safe-area-inset-top, 0px);
+  --sab: env(safe-area-inset-bottom, 0px);
+  --sal: env(safe-area-inset-left, 0px);
+  --sar: env(safe-area-inset-right, 0px);
+}
+
+::-webkit-scrollbar { display: none; }
+html { scrollbar-width: none; }
+
+body {
+  font-family: 'Cairo', system-ui, -apple-system, sans-serif;
+  background: #FFFFFF;
+  color: #172B3A;
+  -webkit-font-smoothing: antialiased;
+}
+
+.font-display { font-family: 'Cairo', sans-serif; }
+
+.no-scrollbar::-webkit-scrollbar { display: none; }
+.no-scrollbar { scrollbar-width: none; }
+
+/* ---------- ظلال متدرجة ---------- */
+.card-shadow { box-shadow: 0 6px 20px -10px rgba(23, 43, 58, 0.28); }
+.soft-shadow { box-shadow: 0 2px 10px -4px rgba(23, 43, 58, 0.16); }
+.kh-shadow-lg { box-shadow: 0 18px 40px -22px rgba(23, 43, 58, 0.45); }
+.kh-shadow-orange { box-shadow: 0 14px 30px -16px rgba(244, 119, 33, 0.85); }
+.kh-shadow-gold { box-shadow: 0 10px 26px -16px rgba(232, 176, 75, 0.9); }
+
+/* ---------- تدرجات اللون ---------- */
+.kh-grad-primary {
+  background-image: linear-gradient(135deg, #FF9A4D 0%, #F47721 48%, #D95F0E 100%);
+}
+.kh-grad-primary-soft {
+  background-image: linear-gradient(135deg, #FFF5ED 0%, #FFE7D4 100%);
+}
+.kh-grad-navy {
+  background-image: linear-gradient(135deg, #24405A 0%, #172B3A 55%, #0A151D 100%);
+}
+.kh-grad-navy-soft {
+  background-image: linear-gradient(135deg, #F3F6F9 0%, #E3EAF1 100%);
+}
+.kh-grad-green {
+  background-image: linear-gradient(135deg, #35C08C 0%, #20A477 55%, #14795A 100%);
+}
+.kh-grad-sun {
+  background-image: linear-gradient(135deg, #F47721 0%, #E8B04B 100%);
+}
+.kh-grad-surface {
+  background-image: linear-gradient(180deg, #FFFFFF 0%, #F7F5F2 100%);
+}
+.kh-text-grad {
+  background-image: linear-gradient(120deg, #F47721 0%, #E8B04B 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+/* خطوط فاصلة ناعمة */
+.kh-hair { background: linear-gradient(90deg, transparent, rgba(23,43,58,0.10), transparent); }
+
+/* ستارة فوق الصور */
+.kh-img-veil {
+  background-image: linear-gradient(100deg, rgba(10,21,29,0.86) 0%, rgba(23,43,58,0.66) 45%, rgba(23,43,58,0.18) 100%);
+}
+
+@keyframes kh-fade-up {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes kh-pop {
+  0% { opacity: 0; transform: scale(0.94); }
+  100% { opacity: 1; transform: scale(1); }
+}
+@keyframes kh-slide-sheet {
+  from { transform: translateY(24px); opacity: 0.6; }
+  to { transform: translateY(0); opacity: 1; }
+}
+@keyframes kh-spin { to { transform: rotate(360deg); } }
+@keyframes kh-shimmer {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+
+.anim-fade-up { animation: kh-fade-up 0.42s cubic-bezier(0.22, 1, 0.36, 1) both; }
+.anim-pop { animation: kh-pop 0.3s cubic-bezier(0.22, 1, 0.36, 1) both; }
+.anim-sheet { animation: kh-slide-sheet 0.28s cubic-bezier(0.22, 1, 0.36, 1) both; }
+
+.kh-shimmer {
+  background-image: linear-gradient(90deg, rgba(255,255,255,0) 0%, rgba(255,255,255,0.35) 50%, rgba(255,255,255,0) 100%);
+  background-size: 200% 100%;
+  animation: kh-shimmer 3.2s linear infinite;
+}
+
+input, textarea, select, button { font-family: inherit; }
+input:focus, textarea:focus, select:focus { outline: none; }

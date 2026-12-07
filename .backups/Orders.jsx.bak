@@ -1,0 +1,97 @@
+import { useMemo, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
+import { ReceiptText, LogIn, ChevronLeft } from 'lucide-react'
+import AppHeader from '../components/AppHeader'
+import { Btn, EmptyState, Spinner } from '../components/ui'
+import { useLiveShared } from '../lib/useLive'
+import { useApp } from '../context/AppContext'
+import { auth } from '../lib/auth'
+import { money, shortDate } from '../api'
+import { statusInfo } from '../data/catalog'
+
+export default function OrdersPage() {
+  const navigate = useNavigate()
+  const { user } = useApp()
+  const [tab, setTab] = useState('current')
+  const { data: orders, loading } = useLiveShared('orders', { order: '-createdAt' })
+
+  const mine = useMemo(() => (orders || []).filter((o) => !user || o.customerId === user.id || o.storeOwnerId === user.id), [orders, user])
+
+  const current = mine.filter((o) => !['delivered', 'rejected', 'cancelled'].includes(o.status))
+  const past = mine.filter((o) => ['delivered', 'rejected', 'cancelled'].includes(o.status))
+  const list = tab === 'current' ? current : past
+
+  if (!user)
+    return (
+      <div className="min-h-full bg-[#F7F5F2]">
+        <AppHeader />
+        <div className="max-w-md mx-auto">
+          <EmptyState
+            icon={LogIn}
+            title="سجّل الدخول لمتابعة طلباتك"
+            body="طلباتك وفواتيرك وحالة التوصيل تُحفظ في حسابك حتى تتابعها من أي جهاز."
+            action={<Btn onClick={() => auth.signIn()} icon={LogIn}>تسجيل الدخول</Btn>}
+          />
+        </div>
+      </div>
+    )
+
+  return (
+    <div className="min-h-full bg-[#F7F5F2] pb-8">
+      <AppHeader />
+      <div className="max-w-3xl mx-auto w-full px-4 md:px-6 pt-4">
+        <h1 className="text-xl font-extrabold">طلباتي</h1>
+
+        <div className="mt-3 bg-white rounded-2xl p-1 flex soft-shadow">
+          {[
+            { id: 'current', label: `الطلبات الحالية (${current.length})` },
+            { id: 'past', label: `الطلبات السابقة (${past.length})` },
+          ].map((t) => (
+            <button
+              key={t.id}
+              onClick={() => setTab(t.id)}
+              className={`flex-1 rounded-xl py-2.5 text-[12px] font-extrabold transition ${tab === t.id ? 'bg-primary text-white' : 'text-secondary/55'}`}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
+
+        <div className="mt-4 space-y-2.5">
+          {loading ? (
+            <Spinner label="جارٍ تحميل الطلبات…" />
+          ) : list.length ? (
+            list.map((o) => {
+              const st = statusInfo(o.status)
+              return (
+                <button key={o.id} onClick={() => navigate(`/order/${o.id}`)} className="w-full text-right bg-white rounded-3xl soft-shadow p-4">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[13px] font-extrabold">طلب {o.orderNo}</span>
+                    <span className="text-[10.5px] font-extrabold rounded-full px-2 py-0.5" style={{ color: st.color, background: st.bg }}>
+                      {st.label}
+                    </span>
+                  </div>
+                  <p className="text-[11.5px] text-secondary/50 mt-1">{o.storeName} • {shortDate(o.createdAt)}</p>
+                  <div className="mt-2 flex items-center justify-between">
+                    <span className="text-[11px] text-secondary/45">{(o.items || []).length} منتج • {o.payment?.method === 'transfer' ? 'تحويل' : 'عند الاستلام'}</span>
+                    <span className="text-[13.5px] font-extrabold text-primary">{money(o.total)}</span>
+                  </div>
+                  <div className="mt-2 flex items-center justify-end gap-1 text-[11px] font-bold text-secondary/40">
+                    تفاصيل الطلب <ChevronLeft size={14} />
+                  </div>
+                </button>
+              )
+            })
+          ) : (
+            <EmptyState
+              icon={ReceiptText}
+              title={tab === 'current' ? 'لا توجد طلبات حالية' : 'لا توجد طلبات سابقة'}
+              body="ابدأ الشراء من المتاجر القريبة منك لتظهر طلباتك هنا."
+              action={<Btn onClick={() => navigate('/home')}>تصفّح المتاجر</Btn>}
+            />
+          )}
+        </div>
+      </div>
+    </div>
+  )
+}
