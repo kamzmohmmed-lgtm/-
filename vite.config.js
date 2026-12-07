@@ -258,7 +258,7 @@ export default defineConfig({
   worker: {
     plugins: () => [stayInsideApp()],
   },
-  base: process.env.VITE_BASE || '/',
+  base: process.env.VITE_BASE || './',
   cacheDir: './.vite',
   resolve: {
     preserveSymlinks: true,
