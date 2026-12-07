@@ -1,3 +1,15 @@
+window.onerror = function(msg, src, line) {
+  const el = document.getElementById("root");
+  if (el && !el.innerText.trim()) {
+    el.innerHTML = "<pre style=\"padding:16px;color:#b91c1c;white-space:pre-wrap;font-family:monospace\">" + msg + "\n" + (src || "") + ":" + (line || "") + "</pre>";
+  }
+};
+window.addEventListener("unhandledrejection", function(e) {
+  const el = document.getElementById("root");
+  if (el && !el.innerText.trim()) {
+    el.innerHTML = "<pre style=\"padding:16px;color:#b91c1c;white-space:pre-wrap;font-family:monospace\">" + (e.reason && e.reason.message ? e.reason.message : String(e.reason)) + "</pre>";
+  }
+});
 import React from 'react'
 import ReactDOM from 'react-dom/client'
 import App from './App'
