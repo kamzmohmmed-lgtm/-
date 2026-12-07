@@ -1,10 +1,9 @@
-name: Build Android APK
+name: Khidmati APK Build
 
 on:
   push:
     branches:
       - main
-      - master
   workflow_dispatch:
 
 jobs:
