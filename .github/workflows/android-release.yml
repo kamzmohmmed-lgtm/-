@@ -31,26 +31,49 @@ jobs:
         run: |
           sudo apt-get update -y && sudo apt-get install -y python3-pil
           python3 -c '
-          from PIL import Image
+          from PIL import Image, ImageOps
           import os
+
           src = "new_icon.png" if os.path.exists("new_icon.png") else ("public/images/khidmati_logo.png" if os.path.exists("public/images/khidmati_logo.png") else "android/app/src/main/res/mipmap-hdpi/ic_launcher.png")
-          im = Image.open(src).convert("RGBA")
+          raw = Image.open(src).convert("RGBA")
+
+          # إزالة الخلفية السوداء شبه الخالصة إن وجدت وجعلها شفافة لكي تظهر الحقيبة بوضوح على الخلفية الفاتحة
+          pixels = raw.getdata()
+          cleaned = []
+          for r, g, b, a in pixels:
+              if r < 14 and g < 14 and b < 14:
+                  cleaned.append((r, g, b, 0))
+              else:
+                  cleaned.append((r, g, b, a))
+          raw.putdata(cleaned)
+
+          # قص المسافات الفارغة حول الشعار وتوسيطه بنسبة آمنة (64%) داخل خلفية فاتحة
+          bbox = raw.getbbox()
+          if bbox:
+              raw = raw.crop(bbox)
+
           sizes = {
               "mipmap-mdpi": 48,
               "mipmap-hdpi": 72,
               "mipmap-xhdpi": 96,
               "mipmap-xxhdpi": 144,
               "mipmap-xxxhdpi": 192,
-              }
+          }
+
           for folder, sz in sizes.items():
               out_dir = f"android/app/src/main/res/{folder}"
               os.makedirs(out_dir, exist_ok=True)
-              resized = im.resize((sz, sz), Image.Resampling.LANCZOS)
+              canvas = Image.new("RGBA", (sz, sz), (244, 245, 247, 255))
+              target_box = int(sz * 0.64)
+              fitted = ImageOps.contain(raw, (target_box, target_box), Image.Resampling.LANCZOS)
+              x = (sz - fitted.width) // 2
+              y = (sz - fitted.height) // 2
+              canvas.paste(fitted, (x, y), fitted)
               for fname in ["ic_launcher.png", "ic_launcher_foreground.png", "ic_launcher_round.png"]:
-                  resized.save(os.path.join(out_dir, fname), format="PNG")
+                  canvas.save(os.path.join(out_dir, fname), format="PNG")
+
           print("ICONS_CONVERTED_TO_PNG")
           '
-
       - name: Build web app
         run: npm run build
 
