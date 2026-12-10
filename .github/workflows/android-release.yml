@@ -33,7 +33,7 @@ jobs:
           python3 -c '
           from PIL import Image
           import os
-          src = "public/images/khidmati_logo.png" if os.path.exists("public/images/khidmati_logo.png") else "android/app/src/main/res/mipmap-hdpi/ic_launcher.png"
+          src = "new_icon.png" if os.path.exists("new_icon.png") else ("public/images/khidmati_logo.png" if os.path.exists("public/images/khidmati_logo.png") else "android/app/src/main/res/mipmap-hdpi/ic_launcher.png")
           im = Image.open(src).convert("RGBA")
           sizes = {
               "mipmap-mdpi": 48,
