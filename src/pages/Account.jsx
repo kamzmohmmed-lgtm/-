@@ -5,6 +5,7 @@ import {
   User,
   LogIn,
   LogOut,
+  Trash2,
   Heart,
   ReceiptText,
   PackagePlus,
@@ -35,6 +36,7 @@ export default function AccountPage() {
   const [gov, setGov] = useState(profile?.governorate || city?.governorate || '')
   const [district, setDistrict] = useState(profile?.district || city?.district || '')
   const [saving, setSaving] = useState(false)
+  const [deletingAccount, setDeletingAccount] = useState(false)
   const [authModalOpen, setAuthModalOpen] = useState(false)
   const [redirectToMerchant, setRedirectToMerchant] = useState(false)
 
@@ -181,6 +183,33 @@ export default function AccountPage() {
           className="mt-3 w-full bg-white rounded-2xl soft-shadow py-3.5 flex items-center justify-center gap-2 text-[12.5px] font-extrabold text-red-500"
         >
           <LogOut size={16} /> تسجيل الخروج
+        </button>
+
+        <button
+          type="button"
+          disabled={deletingAccount}
+          onClick={async () => {
+            const ok = window.confirm(
+              "هل أنت متأكد من مسح الحساب؟ سيتم إنهاء الجلسة وحذف بياناتك المحلية والمرتبطة بحسابك دون ترك معلومات، ولا يمكن التراجع عن هذا الإجراء."
+            )
+            if (!ok) return
+            setDeletingAccount(true)
+            try {
+              const res = await auth.deleteAccount()
+              if (res && res.deleted === true) {
+                notify("تم الحذف")
+              } else {
+                notify("تعذر الحذف")
+              }
+            } catch (err) {
+              notify(err?.message || "تعذر الحذف")
+            } finally {
+              setDeletingAccount(false)
+            }
+          }}
+          className="mt-2.5 w-full bg-red-50 border border-red-200 rounded-2xl py-3.5 flex items-center justify-center gap-2 text-[12.5px] font-extrabold text-red-600"
+        >
+          <Trash2 size={16} /> {deletingAccount ? "جاري مسح الحساب..." : "مسح الحساب"}
         </button>
       </div>
 
