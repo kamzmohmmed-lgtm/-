@@ -264,6 +264,13 @@ export default defineConfig({
     preserveSymlinks: true,
   },
   server: {
+    proxy: {
+      "/send-otp": {
+        target: "http://127.0.0.1:3001",
+        changeOrigin: true,
+      },
+    },
+    allowedHosts: ["karl-situations-consumption-bone.trycloudflare.com", ".trycloudflare.com"],
     host: true,
     // allowedHosts stays Vite's default (this box's addresses and localhost): the
     // proxy and the checks ask 127.0.0.1, and a public name that resolves here gets
