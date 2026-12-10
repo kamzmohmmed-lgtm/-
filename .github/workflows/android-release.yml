@@ -37,7 +37,6 @@ jobs:
           src = "new_icon.png" if os.path.exists("new_icon.png") else ("public/images/khidmati_logo.png" if os.path.exists("public/images/khidmati_logo.png") else "android/app/src/main/res/mipmap-hdpi/ic_launcher.png")
           raw = Image.open(src).convert("RGBA")
 
-          # إزالة الخلفية السوداء شبه الخالصة إن وجدت وجعلها شفافة لكي تظهر الحقيبة بوضوح على الخلفية الفاتحة
           pixels = raw.getdata()
           cleaned = []
           for r, g, b, a in pixels:
@@ -47,7 +46,6 @@ jobs:
                   cleaned.append((r, g, b, a))
           raw.putdata(cleaned)
 
-          # قص المسافات الفارغة حول الشعار وتوسيطه بنسبة آمنة (64%) داخل خلفية فاتحة
           bbox = raw.getbbox()
           if bbox:
               raw = raw.crop(bbox)
