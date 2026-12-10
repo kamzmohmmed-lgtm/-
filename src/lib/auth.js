@@ -5,21 +5,23 @@ function persistLocalSession(user, profileMeta = null) {
     if (!user) {
       localStorage.removeItem("khidmati_user");
       localStorage.removeItem("khidmati_session");
+      localStorage.removeItem("khidmati_profile");
       window.dispatchEvent(new Event("khidmati-auth-change"));
       return;
     }
     localStorage.setItem("khidmati_user", JSON.stringify(user));
     localStorage.setItem("khidmati_session", JSON.stringify({ user, profile: profileMeta || null, updatedAt: Date.now() }));
-    if (profileMeta && typeof profileMeta === "object") {
-      const prevProfile = JSON.parse(localStorage.getItem("khidmati_profile") || "{}");
-      localStorage.setItem("khidmati_profile", JSON.stringify({ ...prevProfile, ...profileMeta }));
-    }
+    const freshProfile = {
+      id: user.id || null,
+      name: profileMeta?.name || user.user_metadata?.name || user.displayName || user.name || "",
+      email: profileMeta?.email || user.email || "",
+      phone: profileMeta?.phone || user.phone || "",
+      avatar: profileMeta?.avatar || user.user_metadata?.avatar || "",
+    };
+    localStorage.setItem("khidmati_profile", JSON.stringify(freshProfile));
     window.dispatchEvent(new Event("khidmati-auth-change"));
   } catch {}
 }
-
-const OTP_STORE_KEY = "khidmati_wa_otp_v1"
-const OTP_TTL_MS = 5 * 60 * 1000
 
 function normalizePhone(rawPhone) {
   const digits = String(rawPhone || "").replace(/\D/g, "")
@@ -31,124 +33,38 @@ function normalizePhone(rawPhone) {
   return "+" + digits
 }
 
-function readOtpMap() {
-  try {
-    return JSON.parse(localStorage.getItem(OTP_STORE_KEY) || "{}")
-  } catch {
-    return {}
+function getWaServerBaseUrl() {
+  const envUrl = import.meta.env?.VITE_WA_SERVER_URL
+  if (envUrl && String(envUrl).trim()) {
+    return String(envUrl).trim().replace(/\/+$/, "")
   }
+  const host = window.location.hostname || "localhost"
+  if (host === "localhost" || host === "127.0.0.1") {
+    return "http://localhost:3001"
+  }
+  return ""
 }
 
-function writeOtpMap(map) {
-  try {
-    localStorage.setItem(OTP_STORE_KEY, JSON.stringify(map))
-  } catch {}
-}
-
-function saveOtpChallenge(phone, code) {
-  const map = readOtpMap()
-  map[phone] = {
-    code: String(code),
-    expiresAt: Date.now() + OTP_TTL_MS,
+async function postWaEndpoint(endpointPath, payload) {
+  const base = getWaServerBaseUrl()
+  const cleanPath = endpointPath.startsWith("/") ? endpointPath : `/${endpointPath}`
+  const targetUrl = base ? `${base}${cleanPath}` : cleanPath
+  const res = await fetch(targetUrl, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  })
+  const data = await res.json().catch(() => ({}))
+  if (!res.ok || !data.ok) {
+    throw new Error(data.error || "تعذّر الاتصال بسيرفر الواتساب")
   }
-  writeOtpMap(map)
-}
-
-function verifyOtpChallenge(phone, inputCode) {
-  const cleanCode = String(inputCode || "").trim()
-  if (!cleanCode) {
-    return { ok: false, error: "يرجى إدخال رمز التحقق المرسل عبر واتساب" }
-  }
-  const map = readOtpMap()
-  const entry = map[phone]
-  if (!entry) {
-    return { ok: false, error: "لم يتم طلب رمز تحقق لهذا الرقم، اضغط إرسال رمز عبر واتساب أولاً" }
-  }
-  if (Date.now() > Number(entry.expiresAt || 0)) {
-    delete map[phone]
-    writeOtpMap(map)
-    return { ok: false, error: "انتهت صلاحية رمز التحقق (5 دقائق)، أعد إرسال رمز جديد" }
-  }
-  if (cleanCode !== String(entry.code)) {
-    return { ok: false, error: "رمز التحقق غير صحيح، تأكد من الرمز وأعد المحاولة" }
-  }
-  delete map[phone]
-  writeOtpMap(map)
-  return { ok: true }
-}
-
-async function syncProfileWithSupabase({ userId, phone, name }) {
-  if (!supabase || typeof supabase.from !== "function") {
-    return { name: name || "", isReturning: false }
-  }
-
-  try {
-    const { data: existingByPhone, error: phoneErr } = await supabase
-      .from("profiles")
-      .select("*")
-      .eq("phone", phone)
-      .limit(1)
-
-    if (!phoneErr && Array.isArray(existingByPhone) && existingByPhone.length > 0) {
-      const existing = existingByPhone[0]
-      const cleanName = (name && name.trim()) || existing.name || existing.full_name || "مستخدم"
-      if (name && name.trim() && name.trim() !== existing.name) {
-        const { error: updErr } = await supabase
-          .from("profiles")
-          .update({ name: cleanName, full_name: cleanName, updated_at: new Date().toISOString() })
-          .eq("id", existing.id)
-        if (updErr) {
-          window.__lastProfileSyncError = updErr.message
-          console.warn("Supabase update error:", updErr.message)
-        }
-      }
-      return {
-        id: existing.id || userId,
-        name: cleanName,
-        isReturning: true,
-        profile: existing,
-      }
-    }
-
-    const rawClean = String(userId || "").replace(/^phone_/, "")
-    const cleanId = toValidUuid(rawClean || phone)
-    const cleanName = (name && name.trim()) || "مستخدم"
-    const payload = {
-      id: cleanId,
-      phone,
-      name: cleanName,
-      full_name: cleanName,
-      updated_at: new Date().toISOString(),
-    }
-
-    const { error: upsertErr } = await supabase
-      .from("profiles")
-      .upsert(payload, { onConflict: "id" })
-
-    if (upsertErr) {
-      window.__lastProfileSyncError = upsertErr.message
-      console.warn("Supabase profile sync warning:", upsertErr.message)
-    } else {
-      window.__lastProfileSyncError = null
-    }
-
-    return {
-      id: userId,
-      name: payload.name,
-      isReturning: false,
-      profile: payload,
-    }
-  } catch (err) {
-    window.__lastProfileSyncError = err?.message || String(err)
-    console.warn("Supabase sync skipped:", err?.message || err)
-    return { name: name || "", isReturning: false }
-  }
+  return data
 }
 
 export const auth = {
   normalizePhone,
 
-getCurrentUser() {
+  getCurrentUser() {
     try {
       const rawUser = localStorage.getItem("khidmati_user");
       if (rawUser) {
@@ -163,8 +79,6 @@ getCurrentUser() {
     } catch {}
     return null;
   },
-
-
 
   isAppOwner(user) {
     const target = user || this.getCurrentUser();
@@ -206,105 +120,95 @@ getCurrentUser() {
     };
   },
 
-  async sendWhatsAppCode(rawPhone) {
+  async sendWhatsAppCode(rawPhone, { mode = "login", name = "" } = {}) {
     const phone = normalizePhone(rawPhone)
     const cleanDigits = phone.replace(/\D/g, "")
     if (!cleanDigits || cleanDigits.length < 9) {
       throw new Error("يرجى إدخال رقم هاتف صحيح (مثال: 771234567)")
     }
-    const code = String(Math.floor(1000 + Math.random() * 9000))
-    saveOtpChallenge(phone, code)
 
-    const host = window.location.hostname || "localhost"
-    const res = await fetch(`http://${host}:3001/send-otp`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ phone: cleanDigits, code }),
+    const data = await postWaEndpoint("/otp/send", {
+      phone,
+      mode: mode === "register" ? "register" : "login",
+      name: String(name || "").trim(),
     })
-    const data = await res.json().catch(() => ({}))
-    if (!res.ok || !data.ok) {
-      throw new Error(data.error || "تعذّر إرسال رسالة واتساب، تأكد من تشغيل wa-server.js")
-    }
 
-    return { phone, cleanDigits, code, sentAutomatically: true }
+    return {
+      phone: data.phone || phone,
+      cleanDigits,
+      expiresInSeconds: data.expiresInSeconds || 300,
+      sentAutomatically: true,
+    }
   },
 
-  async signInWithPhone({ phone: rawPhone, code = "", name = "" } = {}) {
+  async signInWithPhone({ phone: rawPhone, code = "", name = "", mode = "login" } = {}) {
     const phone = normalizePhone(rawPhone)
     const cleanDigits = phone.replace(/\D/g, "")
     if (!cleanDigits || cleanDigits.length < 9) {
       throw new Error("يرجى إدخال رقم هاتف صحيح")
     }
 
-    const check = verifyOtpChallenge(phone, code)
-    if (!check.ok) {
-      throw new Error(check.error)
-    }
-
-    const fallbackId = "phone_" + cleanDigits
-    const synced = await syncProfileWithSupabase({
-      userId: fallbackId,
+    const cleanMode = mode === "register" ? "register" : "login"
+    const data = await postWaEndpoint("/otp/verify", {
       phone,
-      name,
+      code: String(code || "").trim(),
+      mode: cleanMode,
+      name: String(name || "").trim(),
     })
 
-    const finalName = synced.name || (name && name.trim()) || "مستخدم"
-    const user = {
-      id: synced.id || fallbackId,
-      phone,
-      displayName: finalName,
-      name: finalName,
-      provider: "whatsapp_otp",
+    if (!data.user) {
+      throw new Error("لم يتم استلام بيانات المستخدم من الخادم")
     }
 
-    persistLocalSession(user, { name: finalName, phone })
-    return { user, isReturning: synced.isReturning }
+    const user = data.user
+    persistLocalSession(user, { name: user.displayName || user.name, phone: user.phone })
+    return { user, isReturning: cleanMode === "login" }
   },
 
   async signUp({ email, password, name, ...meta } = {}) {
+    const cleanEmail = String(email || "").trim().toLowerCase()
     const cleanName = (name || "").trim() || "مستخدم"
+    if (!cleanEmail || !password) {
+      throw new Error("يرجى إدخال البريد الإلكتروني وكلمة المرور")
+    }
     if (supabase?.auth?.signUp) {
       const { data, error } = await supabase.auth.signUp({
-        email,
+        email: cleanEmail,
         password,
         options: { data: { name: cleanName, ...meta } },
       })
-      if (error) throw error
-      if (data?.user) {
-        persistLocalSession(data.user, { name: cleanName, email, ...meta })
-        return { user: data.user }
+      if (error) {
+        const msg = String(error.message || "").toLowerCase()
+        if (msg.includes("already") || msg.includes("registered") || msg.includes("exists")) {
+          throw new Error("هذا البريد الإلكتروني مسجل مسبقاً، يرجى اختيار «لديك حساب» لتسجيل الدخول")
+        }
+        throw error
       }
+      const identities = data?.user?.identities
+      if (!data?.user || (Array.isArray(identities) && identities.length === 0)) {
+        throw new Error("هذا البريد الإلكتروني مسجل مسبقاً، يرجى اختيار «لديك حساب» لتسجيل الدخول")
+      }
+      persistLocalSession(data.user, { name: cleanName, email: cleanEmail, ...meta })
+      return { user: data.user }
     }
-    const user = {
-      id: "email_" + btoa(unescape(encodeURIComponent(email))).replace(/=/g, ""),
-      email,
-      displayName: cleanName,
-      name: cleanName,
-      provider: "email",
-    }
-    persistLocalSession(user, { name: cleanName, email, ...meta })
-    return { user }
+    throw new Error("خدمة التسجيل بالبريد الإلكتروني غير متاحة حالياً")
   },
 
   async signIn({ email, password } = {}) {
+    const cleanEmail = String(email || "").trim().toLowerCase()
+    if (!cleanEmail || !password) {
+      throw new Error("يرجى إدخال البريد الإلكتروني وكلمة المرور")
+    }
     if (supabase?.auth?.signInWithPassword) {
-      const { data, error } = await supabase.auth.signInWithPassword({ email, password })
+      const { data, error } = await supabase.auth.signInWithPassword({ email: cleanEmail, password })
       if (error) throw error
       if (data?.user) {
-        const displayName = data.user.user_metadata?.name || email
-        persistLocalSession(data.user, { name: displayName, email })
+        const displayName = data.user.user_metadata?.name || cleanEmail
+        persistLocalSession(data.user, { name: displayName, email: cleanEmail })
         return { user: data.user }
       }
     }
-    const user = {
-      id: "email_" + btoa(unescape(encodeURIComponent(email))).replace(/=/g, ""),
-      email,
-      displayName: email,
-      name: email,
-      provider: "email",
-    }
-    persistLocalSession(user, { email })
-    return { user }
+    throw new Error("تعذر تسجيل الدخول، تحقق من البريد الإلكتروني وكلمة المرور")
   },
 
   async signOut() {

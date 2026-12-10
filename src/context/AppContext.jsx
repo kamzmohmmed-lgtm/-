@@ -43,15 +43,16 @@ export function AppProvider({ children }) {
       setProfileLoading(false)
       return () => { alive = false }
     }
-    const localProf = readLocal("khidmati_profile", null)
-    if (localProf) setProfile(localProf)
-    setProfileLoading(true)
     const recKey = String(user.id || "me")
+    const localProf = readLocal("khidmati_profile", null)
+    const matchingLocal = localProf && (!localProf.id || String(localProf.id) === recKey) ? localProf : null
+    setProfile(matchingLocal)
+    setProfileLoading(true)
     db.get("profile", recKey)
       .then((row) => {
         if (!alive) return
         if (row) {
-          const merged = { ...(localProf || {}), ...row }
+          const merged = { ...(matchingLocal || {}), ...row, id: recKey }
           setProfile(merged)
           try { localStorage.setItem("khidmati_profile", JSON.stringify(merged)) } catch {}
         }
