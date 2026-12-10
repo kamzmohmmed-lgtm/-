@@ -118,7 +118,7 @@ async function createProfileRecord({ phone, name }) {
 }
 
 async function startWhatsApp() {
-  const { state, saveCreds } = await useMultiFileAuthState("./wa-auth-session");
+  const { state, saveCreds } = await useMultiFileAuthState(process.env.WA_AUTH_DIR || "./wa-auth-session");
   const { version } = await fetchLatestBaileysVersion();
 
   sock = makeWASocket({
@@ -173,6 +173,12 @@ function readJsonBody(req) {
   return new Promise((resolve, reject) => {
     let body = "";
     req.on("data", (chunk) => {
+      size += chunk.length;
+      if (size > MAX_BODY_BYTES) {
+        req.destroy();
+        reject(new Error("حجم الطلب كبير جداً"));
+        return;
+      }
       body += chunk;
       if (body.length > 16384) {
         reject(new Error("حجم الطلب كبير جداً"));
@@ -341,7 +347,8 @@ const server = http.createServer(async (req, res) => {
   res.end();
 });
 
-server.listen(3001, "0.0.0.0", () => {
-  console.log("🚀 خادم واتساب يعمل على المنفذ 3001");
+const PORT = Number(process.env.PORT) || 3001;
+server.listen(PORT, "0.0.0.0", () => {
+  console.log(`🚀 خادم واتساب يعمل على المنفذ ${PORT}`);
   startWhatsApp();
 });
