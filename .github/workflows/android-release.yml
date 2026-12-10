@@ -41,8 +41,7 @@ jobs:
               "mipmap-xhdpi": 96,
               "mipmap-xxhdpi": 144,
               "mipmap-xxxhdpi": 192,
-              "mipmap-anydpi-v26": 512,
-          }
+              }
           for folder, sz in sizes.items():
               out_dir = f"android/app/src/main/res/{folder}"
               os.makedirs(out_dir, exist_ok=True)
