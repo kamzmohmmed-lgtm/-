@@ -1,4 +1,4 @@
-import { useState, useRef } from 'react'
+import { useState, useRef, useEffect } from 'react'
 import { auth } from '../lib/auth.js'
 
 const ALLOWED_EMAIL_DOMAINS = new Set([
@@ -44,6 +44,17 @@ function checkRealEmailInput(raw) {
 }
 
 export default function AuthModal({ open, onClose, onNotify }) {
+  useEffect(() => {
+    if (!open) return
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        onClose?.()
+      }
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [open, onClose])
+
   const [accountMode, setAccountMode] = useState('login')
   const [authMethod, setAuthMethod] = useState('phone')
   const [phoneInput, setPhoneInput] = useState('')

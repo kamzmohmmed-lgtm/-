@@ -111,6 +111,17 @@ export function EmptyState({ icon: Icon, title, body, action }) {
 }
 
 export function Sheet({ open, onClose, title, children, wide, footer }) {
+  useEffect(() => {
+    if (!open) return
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        onClose?.()
+      }
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [open, onClose])
+
   if (!open) return null
   return createPortal(
     <div
