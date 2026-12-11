@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { App as CapacitorApp } from "@capacitor/app";import { useEffect, useRef } from 'react'
 import { HashRouter, Routes, Route, useLocation, useNavigate, Navigate } from 'react-router-dom'
 import { Home as HomeIcon, Compass, ShoppingCart, ReceiptText, User, Store, ShieldCheck, Megaphone } from 'lucide-react'
 import { AppProvider, useApp } from './context/AppContext'
@@ -143,6 +143,35 @@ function Shell() {
   const { toast } = useApp()
   const scrollRef = useRef(null)
   const showNav = NAV_ROUTES.includes(pathname)
+  const navigate = useNavigate()
+
+  useEffect(() => {
+    let sub
+    CapacitorApp.addListener('backButton', () => {
+      const openModal = document.querySelector('[role="dialog"], [aria-modal="true"]')
+      if (openModal) {
+        openModal.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+        return
+      }
+      if (pathname !== '/home' && pathname !== '/') {
+        if (window.history.state && window.history.state.idx > 0) {
+          navigate(-1)
+        } else {
+          navigate('/home', { replace: true })
+        }
+        return
+      }
+      CapacitorApp.exitApp()
+    }).then((handle) => {
+      sub = handle
+    })
+
+    return () => {
+      if (sub && typeof sub.remove === 'function') {
+        sub.remove()
+      }
+    }
+  }, [pathname, navigate])
 
   return (
     <div className="h-full w-full flex bg-[#F7F5F2] text-secondary">
