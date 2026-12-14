@@ -1,3 +1,4 @@
+import AuthModal from '../components/AuthModal.jsx'
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { PackagePlus, LogIn, Send, ImagePlus, Tag, MapPin, Check, X, Store as StoreIcon } from 'lucide-react'
@@ -16,6 +17,7 @@ export default function WantedPage() {
   const { user, profile, city, notify } = useApp()
   const [tab, setTab] = useState('open')
   const [createOpen, setCreateOpen] = useState(false)
+  const [authModalOpen, setAuthModalOpen] = useState(false)
   const [detail, setDetail] = useState(null)
   const [offerFor, setOfferFor] = useState(null)
   const [busy, setBusy] = useState(false)
@@ -178,7 +180,7 @@ export default function WantedPage() {
             <div className="flex items-center gap-2 text-[11px] font-extrabold text-primary"><PackagePlus size={14} /> اطلب ما تريد</div>
             <h1 className="mt-1.5 text-[17px] font-extrabold">لم تجد المنتج في التطبيق؟</h1>
             <p className="text-[12px] text-white/60 mt-1 leading-relaxed">انشر طلبك وسيصل إلى التجار القادرين على توفيره، ثم اختر العرض الأنسب.</p>
-            <Btn className="mt-3" size="sm" onClick={() => (user ? setCreateOpen(true) : auth.signIn())} icon={user ? PackagePlus : LogIn}>
+            <Btn className="mt-3" size="sm" onClick={() => (user ? setCreateOpen(true) : setAuthModalOpen(true))} icon={user ? PackagePlus : LogIn}>
               {user ? 'أنشئ طلباً خاصاً' : 'سجّل الدخول لتنشر طلبك'}
             </Btn>
           </div>
@@ -353,6 +355,8 @@ export default function WantedPage() {
           </div>
         ) : null}
       </Sheet>
+
+      <AuthModal open={authModalOpen} onClose={() => setAuthModalOpen(false)} onNotify={notify} />
     </div>
   )
 }

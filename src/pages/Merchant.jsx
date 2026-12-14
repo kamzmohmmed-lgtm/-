@@ -1,3 +1,4 @@
+import AuthModal from '../components/AuthModal.jsx'
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
@@ -104,6 +105,8 @@ export default function MerchantPage() {
     return { pending, active, done: done.length, cancelled, revenue }
   }, [myOrders])
 
+  const [authModalOpen, setAuthModalOpen] = useState(false)
+
   if (!user)
     return (
       <div className="min-h-full bg-[#F7F5F2]">
@@ -113,8 +116,10 @@ export default function MerchantPage() {
             icon={LogIn}
             title="سجّل الدخول لفتح متجرك"
             body="حساب واحد يمكنك استخدامه كعميل وتاجر — يمكنك إضافة متجرك في أي وقت."
-            action={<Btn onClick={() => auth.signIn()} icon={LogIn}>تسجيل الدخول</Btn>}
+            action={<Btn onClick={() => setAuthModalOpen(true)} icon={LogIn}>تسجيل الدخول</Btn>}
           />
+
+      <AuthModal open={authModalOpen} onClose={() => setAuthModalOpen(false)} onNotify={notify} />
         </div>
       </div>
     )
