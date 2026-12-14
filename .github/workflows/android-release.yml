@@ -30,24 +30,17 @@ jobs:
       - name: Copy launcher icons directly
         run: |
           python3 -c '
-          from PIL import Image
-          import os
+          import os, shutil
           src = "new_icon.png" if os.path.exists("new_icon.png") else "public/images/khidmati_logo.png"
-          img = Image.open(src).convert("RGBA")
-          sizes = {
-              "mipmap-mdpi": 48,
-              "mipmap-hdpi": 72,
-              "mipmap-xhdpi": 96,
-              "mipmap-xxhdpi": 144,
-              "mipmap-xxxhdpi": 192,
-          }
-          for folder, sz in sizes.items():
+          assert os.path.exists(src), f"Missing source icon: {src}"
+          folders = ["mipmap-mdpi", "mipmap-hdpi", "mipmap-xhdpi", "mipmap-xxhdpi", "mipmap-xxxhdpi"]
+          names = ["ic_launcher.png", "ic_launcher_foreground.png", "ic_launcher_round.png", "ic_launcher_background.png"]
+          for folder in folders:
               out_dir = f"android/app/src/main/res/{folder}"
               os.makedirs(out_dir, exist_ok=True)
-              resized = img.resize((sz, sz), Image.Resampling.LANCZOS)
-              for fname in ["ic_launcher.png", "ic_launcher_foreground.png", "ic_launcher_round.png", "ic_launcher_background.png"]:
-                  resized.save(os.path.join(out_dir, fname), format="PNG")
-          print("ICONS_COPIED_FULL_BLEED")
+              for fname in names:
+                  shutil.copyfile(src, os.path.join(out_dir, fname))
+          print("ICONS_COPIED_NO_PIL")
           '
       - name: Build web app
         run: npm run build
