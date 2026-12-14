@@ -27,29 +27,13 @@ jobs:
       - name: Install dependencies
         run: npm install --no-audit --no-fund
 
-      - name: Convert launcher icons to valid PNGs
+      - name: Copy launcher icons directly
         run: |
-          sudo apt-get update -y && sudo apt-get install -y python3-pil
           python3 -c '
-          from PIL import Image, ImageOps
+          from PIL import Image
           import os
-
-          src = "new_icon.png" if os.path.exists("new_icon.png") else ("public/images/khidmati_logo.png" if os.path.exists("public/images/khidmati_logo.png") else "android/app/src/main/res/mipmap-hdpi/ic_launcher.png")
-          raw = Image.open(src).convert("RGBA")
-
-          pixels = raw.getdata()
-          cleaned = []
-          for r, g, b, a in pixels:
-              if r < 14 and g < 14 and b < 14:
-                  cleaned.append((r, g, b, 0))
-              else:
-                  cleaned.append((r, g, b, a))
-          raw.putdata(cleaned)
-
-          bbox = raw.getbbox()
-          if bbox:
-              raw = raw.crop(bbox)
-
+          src = "new_icon.png" if os.path.exists("new_icon.png") else "public/images/khidmati_logo.png"
+          img = Image.open(src).convert("RGBA")
           sizes = {
               "mipmap-mdpi": 48,
               "mipmap-hdpi": 72,
@@ -57,20 +41,13 @@ jobs:
               "mipmap-xxhdpi": 144,
               "mipmap-xxxhdpi": 192,
           }
-
           for folder, sz in sizes.items():
               out_dir = f"android/app/src/main/res/{folder}"
               os.makedirs(out_dir, exist_ok=True)
-              canvas = Image.new("RGBA", (sz, sz), (244, 245, 247, 255))
-              target_box = int(sz * 0.64)
-              fitted = ImageOps.contain(raw, (target_box, target_box), Image.Resampling.LANCZOS)
-              x = (sz - fitted.width) // 2
-              y = (sz - fitted.height) // 2
-              canvas.paste(fitted, (x, y), fitted)
-              for fname in ["ic_launcher.png", "ic_launcher_foreground.png", "ic_launcher_round.png"]:
-                  canvas.save(os.path.join(out_dir, fname), format="PNG")
-
-          print("ICONS_CONVERTED_TO_PNG")
+              resized = img.resize((sz, sz), Image.Resampling.LANCZOS)
+              for fname in ["ic_launcher.png", "ic_launcher_foreground.png", "ic_launcher_round.png", "ic_launcher_background.png"]:
+                  resized.save(os.path.join(out_dir, fname), format="PNG")
+          print("ICONS_COPIED_FULL_BLEED")
           '
       - name: Build web app
         run: npm run build
