@@ -46,7 +46,7 @@ jobs:
               os.makedirs(out_dir, exist_ok=True)
               for fname in names:
                   shutil.copyfile(src, os.path.join(out_dir, fname))
-          print("SYNCED_FROM:", src)
+          print("SYNCED_BRAND_COLORS_FROM:", src)
           '
       - name: Build web app
         run: npm run build
