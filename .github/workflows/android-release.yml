@@ -48,12 +48,12 @@ jobs:
                   shutil.copyfile(src, os.path.join(out_dir, fname))
           print("SYNCED_BRAND_COLORS_FROM:", src)
           '
-      - name: Build web app
+        - name: Build web app
           env:
             VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
             VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
             VITE_WA_SERVER_URL: ${{ secrets.VITE_WA_SERVER_URL }}
-        run: npm run build
+          run: npm run build
 
       - name: Sync Capacitor Android
         run: npx cap sync android
