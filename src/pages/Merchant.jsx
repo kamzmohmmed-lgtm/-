@@ -1,6 +1,6 @@
 import AuthModal from '../components/AuthModal.jsx'
-import { useEffect, useMemo, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { useNavigate, useLocation } from 'react-router-dom'
 import {
   Store as StoreIcon,
   Plus,
@@ -29,14 +29,55 @@ import { GOVERNORATES } from '../data/yemen'
 import { money, fmt, shortDate, uploadImage, ensureStoreGroup, fetchMyStore } from '../api'
 
 export default function MerchantPage() {
+  const [form, setForm] = useState({ locationEnabled: true, lat: null, lng: null });
   const navigate = useNavigate()
+  const location = useLocation()
   const { user, profile, saveProfile, notify, city } = useApp()
   const [store, setStore] = useState(null)
+  const [merchantClearedIds, setMerchantClearedIds] = useState([])
+
+  async function hideOrderForMerchantOnly(orderObj) {
+    if (!orderObj?.id) return
+    setMerchantClearedIds((prev) => (prev.includes(orderObj.id) ? prev : [...prev, orderObj.id]))
+    try {
+      if (typeof db?.updateShared === 'function') {
+        await db.updateShared('orders', orderObj.id, { hiddenForMerchant: true })
+      }
+    } catch (_) {}
+    notify?.('تم مسح الطلب من قائمة المتجر')
+  }
+  const [deletingStore, setDeletingStore] = useState(false)
   const [loading, setLoading] = useState(true)
   const [tab, setTab] = useState('overview')
   const [busy, setBusy] = useState(false)
 
   const [formOpen, setFormOpen] = useState(false)
+  const [locLoading, setLocLoading] = useState(false)
+  const [locMsg, setLocMsg] = useState('')
+
+  const captureStoreLocation = () => {
+    if (!navigator.geolocation) {
+      setLocMsg('المتصفح لا يدعم تحديد الموقع')
+      return
+    }
+    setLocLoading(true)
+    setLocMsg('جارٍ تحديد موقعك الحالي...')
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const lat = Number(pos.coords.latitude.toFixed(6))
+        const lng = Number(pos.coords.longitude.toFixed(6))
+        setForm((prev) => ({ ...prev, locationEnabled: true, lat, lng }))
+        if (typeof setCoords === 'function') setCoords({ lat, lng });
+        setLocMsg(`تم التقاط الموقع (${lat}, ${lng}) — اضغط حفظ التغييرات لتثبيته`)
+        setLocLoading(false)
+      },
+      () => {
+        setLocMsg('تعذّر الوصول للموقع — تأكد من تفعيل GPS ومنح الإذن للمتصفح')
+        setLocLoading(false)
+      },
+      { enableHighAccuracy: true, timeout: 12000, maximumAge: 0 }
+    )
+  }
   const [editing, setEditing] = useState(null)
   const [settingsOpen, setSettingsOpen] = useState(false)
 
@@ -52,7 +93,12 @@ export default function MerchantPage() {
   const [deliveryFee, setDeliveryFee] = useState('0')
   const [deliveryTime, setDeliveryTime] = useState('1-2 يوم')
   const [description, setDescription] = useState('')
+  const [locationNote, setLocationNote] = useState('')
+  const [coords, setCoords] = useState(null)
+  const [locating, setLocating] = useState(false)
+  const autoLocationRanRef = useRef(false)
   const [logo, setLogo] = useState('')
+  const [logoUploading, setLogoUploading] = useState(false)
 
   // نموذج المنتج
   const [pName, setPName] = useState('')
@@ -85,6 +131,8 @@ export default function MerchantPage() {
           setDeliveryFee(String(s.deliveryFee ?? 0))
           setDeliveryTime(s.deliveryTime || '')
           setDescription(s.description || '')
+          setLocationNote(s.locationNote || '')
+          setCoords(typeof s.lat === 'number' && typeof s.lng === 'number' ? { lat: s.lat, lng: s.lng } : null)
           setLogo(s.logo || '')
         }
       })
@@ -93,7 +141,7 @@ export default function MerchantPage() {
     return () => { alive = false }
   }, [user?.id])
 
-  const myOrders = useMemo(() => (allOrders || []).filter((o) => o.storeId === store?.id), [allOrders, store])
+  const myOrders = useMemo(() => (allOrders || []).filter((o) => !o?.hiddenForMerchant && !merchantClearedIds.includes(o.id) && o.storeId === store?.id), [allOrders, store])
   const myProducts = useMemo(() => (allProducts || []).filter((p) => p.storeId === store?.id), [allProducts, store])
 
   const stats = useMemo(() => {
@@ -124,33 +172,141 @@ export default function MerchantPage() {
       </div>
     )
 
+
+  useEffect(() => {
+    if (!settingsOpen && store) return
+    if (coords || autoLocationRanRef.current) return
+    autoLocationRanRef.current = true
+    let alive = true
+    ;(async () => {
+      try {
+        const pos = await maps.getCurrentLocation()
+        if (!alive || !pos) return
+        setCoords({ lat: pos.lat, lng: pos.lng })
+        try {
+          const geo = await maps.reverseGeocode(pos.lat, pos.lng)
+          if (alive && geo?.displayName) {
+            setLocationNote((prev) => prev.trim() || String(geo.displayName).split(',').slice(0, 3).join(' - ').trim())
+          }
+        } catch {
+          /* تجاهل إذا تعذّر العكس الجغرافي */
+        }
+      } catch {
+        /* تجاهل بهدوء إذا لم يمنح المستخدم صلاحية الموقع */
+      }
+    })()
+    return () => {
+      alive = false
+    }
+  }, [settingsOpen, store, coords])
+
   if (loading) return <div className="min-h-full bg-white"><Spinner label="جارٍ تحميل متجرك…" /></div>
 
+  function withTimeout(promise, ms = 8000) {
+    return Promise.race([
+      promise,
+      new Promise((_, reject) => setTimeout(() => reject(new Error('upload_timeout')), ms)),
+    ])
+  }
+  async function fileToDataUrl(file, maxSize = 600, quality = 0.82) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader()
+      reader.onerror = () => reject(new Error('read_failed'))
+      reader.onload = () => {
+        const img = new Image()
+        img.onerror = () => reject(new Error('img_failed'))
+        img.onload = () => {
+          const scale = Math.min(1, maxSize / Math.max(img.width || maxSize, img.height || maxSize))
+          const canvas = document.createElement('canvas')
+          canvas.width = Math.max(1, Math.round((img.width || maxSize) * scale))
+          canvas.height = Math.max(1, Math.round((img.height || maxSize) * scale))
+          const ctx = canvas.getContext('2d')
+          if (!ctx) return reject(new Error('canvas_failed'))
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height)
+          resolve(canvas.toDataURL('image/jpeg', quality))
+        }
+        img.src = String(reader.result || '')
+      }
+      reader.readAsDataURL(file)
+    })
+  }
   async function uploadLogo(file) {
-    if (!file) return
+    if (!file || logoUploading) return
+    setLogoUploading(true)
     try {
-      const url = await uploadImage(file)
+      const url = await withTimeout(uploadImage(file), 8000)
+      if (!url) throw new Error('empty_url')
       setLogo(url)
       notify('تم رفع الصورة')
     } catch {
-      notify('تعذّر رفع الصورة', 'error')
+      try {
+        const compressed = await withTimeout(fileToDataUrl(file, 600, 0.82), 8000)
+        setLogo(compressed)
+        notify('تم تجهيز شعار المتجر')
+      } catch {
+        notify('تعذّر رفع الصورة — جرّب صورة بصيغة JPG أو PNG أصغر حجماً', 'error')
+      }
+    } finally {
+      setLogoUploading(false)
     }
   }
-
   async function uploadProductImage(file) {
-    if (!file) return
+    if (!file || pUploading) return
     setPUploading(true)
     try {
-      const url = await uploadImage(file)
+      const url = await withTimeout(uploadImage(file), 8000)
+      if (!url) throw new Error('empty_url')
       setPImage(url)
+      notify('تم رفع صورة المنتج')
     } catch {
-      notify('تعذّر رفع الصورة', 'error')
+      try {
+        const compressed = await withTimeout(fileToDataUrl(file, 800, 0.82), 8000)
+        setPImage(compressed)
+        notify('تم تجهيز صورة المنتج')
+      } catch {
+        notify('تعذّر رفع الصورة', 'error')
+      }
     } finally {
       setPUploading(false)
     }
   }
-
+  async function handleDetectStoreLocation() {
+    if (locating) return
+    setLocating(true)
+    try {
+      const pos = await maps.getCurrentLocation()
+      setCoords({ lat: pos.lat, lng: pos.lng })
+      try {
+        const geo = await maps.reverseGeocode(pos.lat, pos.lng)
+        if (geo?.displayName && !locationNote.trim()) {
+          setLocationNote(String(geo.displayName).split(',').slice(0, 3).join(' - ').trim())
+        }
+      } catch {
+        /* تجاهل فشل العكس الجغرافي */
+      }
+      notify('تم تحديد موقع المتجر بدقة')
+    } catch {
+      notify('تعذّر تحديد الموقع — فعّل خدمة الموقع أو اضغط على الخريطة', 'error')
+    } finally {
+      setLocating(false)
+    }
+  }
+  async function resolveAutoCoords() {
+    if (coords && typeof coords.lat === 'number' && typeof coords.lng === 'number') return coords
+    try {
+      const pos = await maps.getCurrentLocation()
+      if (pos && typeof pos.lat === 'number' && typeof pos.lng === 'number') {
+        const next = { lat: pos.lat, lng: pos.lng }
+        setCoords(next)
+        return next
+      }
+    } catch {
+      /* تجاهل إذا لم تتوفر صلاحية الموقع */
+    }
+  return null
+  }
   async function createStore() {
+    const finalCoords = await resolveAutoCoords()
     if (!name.trim() || !gov) {
       notify('أدخل اسم المتجر والمحافظة', 'error')
       return
@@ -169,6 +325,9 @@ export default function MerchantPage() {
           deliveryFee: Number(deliveryFee) || 0,
           deliveryTime: deliveryTime.trim(),
           description: description.trim(),
+        locationNote: locationNote.trim(),
+        lat: finalCoords?.lat ?? null,
+        lng: finalCoords?.lng ?? null,
           logo,
           ownerId: user.id,
           groupId: group.id,
@@ -189,10 +348,12 @@ export default function MerchantPage() {
       setBusy(false)
     }
   }
-
   async function saveStoreSettings() {
     setBusy(true)
     try {
+      const nextLocationEnabled = form?.locationEnabled !== false
+      const nextLat = nextLocationEnabled ? (coords?.lat ?? form?.lat ?? store?.lat ?? null) : null
+      const nextLng = nextLocationEnabled ? (coords?.lng ?? form?.lng ?? store?.lng ?? null) : null
       await db.updateShared('stores', store.id, {
         name: name.trim(),
         category,
@@ -202,9 +363,13 @@ export default function MerchantPage() {
         deliveryFee: Number(deliveryFee) || 0,
         deliveryTime: deliveryTime.trim(),
         description: description.trim(),
+        locationNote: locationNote.trim(),
+        locationEnabled: nextLocationEnabled,
+        lat: nextLat,
+        lng: nextLng,
         logo,
       })
-      setStore({ ...store, name: name.trim(), category, governorate: gov, district: district.trim(), phone: phone.trim(), deliveryFee: Number(deliveryFee) || 0, deliveryTime, description, logo })
+      setStore({ ...store, name: name.trim(), category, governorate: gov, district: district.trim(), phone: phone.trim(), deliveryFee: Number(deliveryFee) || 0, deliveryTime, description, locationNote: locationNote.trim(), locationEnabled: form?.locationEnabled !== false, lat: form?.locationEnabled === false ? null : (coords?.lat ?? form?.lat ?? null), lng: form?.locationEnabled === false ? null : (coords?.lng ?? form?.lng ?? null), logo })
       setSettingsOpen(false)
       notify('تم تحديث بيانات المتجر')
     } catch (e) {
@@ -213,7 +378,6 @@ export default function MerchantPage() {
       setBusy(false)
     }
   }
-
   function openProductForm(p) {
     setEditing(p || null)
     setPName(p?.name || '')
@@ -226,7 +390,6 @@ export default function MerchantPage() {
     setPImage(p?.image || '')
     setFormOpen(true)
   }
-
   async function saveProduct() {
     if (!pName.trim() || !pPrice) {
       notify('أدخل اسم المنتج والسعر', 'error')
@@ -235,14 +398,16 @@ export default function MerchantPage() {
     setBusy(true)
     try {
       const payload = {
+        customerId: user?.id || null,
+        customerPhone: user?.phone || null,
         storeId: store.id,
-        storeName: store.name,
+        storeName: store?.name,
         storeGroupId: store.groupId || '',
         storeOwnerId: user.id,
-        storePhone: store.phone || '',
-        storeRating: store.rating || 0,
-        governorate: store.governorate || '',
-        deliveryFee: Number(store.deliveryFee) || 0,
+        storePhone: store?.phone || '',
+        storeRating: store?.rating || 0,
+        governorate: store?.governorate || '',
+        deliveryFee: Number(store?.deliveryFee) || 0,
         name: pName.trim(),
         category: pCategory,
         price: Number(pPrice) || 0,
@@ -253,7 +418,7 @@ export default function MerchantPage() {
         image: pImage,
         available: Number(pStock) > 0,
       }
-      if (editing) {
+  if (editing) {
         await db.updateShared('products', editing.id, payload)
         notify('تم تحديث المنتج')
       } else {
@@ -267,7 +432,6 @@ export default function MerchantPage() {
       setBusy(false)
     }
   }
-
   async function deleteProduct(p) {
     if (!window.confirm(`حذف «${p.name}» نهائياً من متجرك؟`)) return
     try {
@@ -277,7 +441,39 @@ export default function MerchantPage() {
       notify('تعذّر حذف المنتج', 'error')
     }
   }
+  async function deleteStore() {
+    if (!store?.id || !user?.id || deletingStore) return
+    const isOwner =
+      !store.ownerId ||
+      String(store.ownerId) === String(user.id) ||
+      String(store._createdBy || '') === String(user.id)
+    if (!isOwner) {
+      notify('لا تملك صلاحية مسح هذا المتجر', 'error')
+      return
+    }
+  if (!window.confirm(`مسح متجر «${store?.name}» وجميع منتجاته نهائياً؟ لا يمكن التراجع عن هذا الإجراء.`)) return
 
+    setDeletingStore(true)
+    try {
+      const linkedProducts = await db.selectShared('products', { storeId: store.id })
+      for (const prod of linkedProducts || []) {
+        if (prod?.id) {
+          await db.deleteShared('products', prod.id)
+        }
+      }
+      await db.deleteShared('stores', store.id)
+      setStore(null)
+      setSettingsOpen(false)
+      if (typeof saveProfile === 'function' && profile?.role === 'merchant') {
+        try { await saveProfile({ role: 'user' }) } catch {}
+      }
+      notify('تم مسح المتجر ومنتجاته بنجاح', 'info')
+    } catch (e) {
+      notify('تعذّر مسح المتجر — حاول مرة أخرى', 'error')
+    } finally {
+      setDeletingStore(false)
+    }
+  }
   async function toggleAvailable(p) {
     try {
       await db.updateShared('products', p.id, { available: !p.available })
@@ -285,7 +481,6 @@ export default function MerchantPage() {
       notify('تعذّر تحديث حالة المنتج', 'error')
     }
   }
-
   async function updateOrder(o, status) {
     try {
       await db.updateShared('orders', o.id, { status })
@@ -294,15 +489,14 @@ export default function MerchantPage() {
       notify('تعذّر تحديث الطلب', 'error')
     }
   }
-
   const storeForm = (
     <div className="space-y-3">
       <label className="flex items-center gap-3 rounded-2xl border border-dashed border-primary/40 bg-primary/5 p-3 cursor-pointer">
         <span className="w-14 h-14 rounded-xl overflow-hidden bg-white flex items-center justify-center text-primary">
           {logo ? <img src={logo} alt="" className="w-full h-full object-cover" /> : <ImagePlus size={20} />}
         </span>
-        <span className="text-[12px] font-extrabold text-primary">{logo ? 'تغيير شعار المتجر' : 'ارفع شعار المتجر'}</span>
-        <input type="file" accept="image/*" className="hidden" onChange={(e) => uploadLogo(e.target.files?.[0])} />
+        <span className="text-[12px] font-extrabold text-primary">{logoUploading ? 'جارٍ رفع الشعار…' : logo ? 'تغيير شعار المتجر' : 'ارفع شعار المتجر'}</span>
+        <input type="file" accept="image/*" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; uploadLogo(f) }} />
       </label>
       <Field label="اسم المتجر" required>
         <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="مثال: متجر الأمانة" />
@@ -369,13 +563,13 @@ export default function MerchantPage() {
       <AppHeader />
       <div className="max-w-4xl mx-auto w-full px-4 md:px-6 pt-4">
         <div className="bg-white rounded-3xl soft-shadow p-4 flex items-center gap-3">
-          <ImgBox src={store.logo} alt={store.name} className="w-14 h-14 shrink-0" fallbackIcon={StoreIcon} />
+          <ImgBox src={store?.logo} alt={store?.name} className="w-14 h-14 shrink-0" fallbackIcon={StoreIcon} />
           <div className="flex-1 min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
-              <h1 className="text-[15px] font-extrabold truncate">{store.name}</h1>
-              {store.verified ? <Badge color="#15803D" bg="#DCFCE7">موثّق</Badge> : <Badge color="#B45309" bg="#FEF3C7">قيد التوثيق</Badge>}
+              <h1 className="text-[15px] font-extrabold truncate">{store?.name}</h1>
+              {store?.verified ? <Badge color="#15803D" bg="#DCFCE7">موثّق</Badge> : <Badge color="#B45309" bg="#FEF3C7">قيد التوثيق</Badge>}
             </div>
-            <p className="text-[11.5px] text-secondary/45 mt-0.5">{categoryName(store.category)} • {store.district ? `${store.district} - ` : ''}{store.governorate}</p>
+            <p className="text-[11.5px] text-secondary/45 mt-0.5">{categoryName(store?.category)} • {store?.district ? `${store?.district} - ` : ''}{store?.governorate}</p>
           </div>
           <button
             onClick={() => setSettingsOpen(true)}
@@ -517,6 +711,17 @@ export default function MerchantPage() {
                         {o.status === 'ready' ? <Btn size="sm" variant="soft" onClick={() => updateOrder(o, 'delivering')}>خرج للتوصيل</Btn> : null}
                         {o.status === 'delivering' ? <Btn size="sm" onClick={() => updateOrder(o, 'delivered')}>تم التسليم</Btn> : null}
                         <Btn size="sm" variant="outline" onClick={() => navigate(`/order/${o.id}`)}>تفاصيل</Btn>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.preventDefault()
+                      e.stopPropagation()
+                      hideOrderForMerchantOnly(o)
+                    }}
+                    className="text-xs font-extrabold text-red-600 bg-red-50 px-3 py-1.5 rounded-xl"
+                  >
+                    مسح
+                  </button>
                       </div>
                     </div>
                   </div>
@@ -529,8 +734,97 @@ export default function MerchantPage() {
         ) : null}
       </div>
 
-      <Sheet open={settingsOpen} onClose={() => setSettingsOpen(false)} title="إعدادات المتجر" footer={<Btn full disabled={busy} onClick={saveStoreSettings}>حفظ التغييرات</Btn>}>
+      <Sheet open={settingsOpen} onClose={() => setSettingsOpen(false)} title="إعدادات المتجر" footer={<Btn full disabled={busy || deletingStore} onClick={saveStoreSettings}>حفظ التغييرات</Btn>}>
         {storeForm}
+        {store ? (
+          <div className="mt-5 pt-4 border-t border-black/10">
+          <div className="bg-[#F8F9FA] rounded-2xl p-3.5 space-y-2.5 border border-black/5">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+          <div className="bg-[#F8F9FA] rounded-2xl p-3.5 space-y-2.5 border border-black/5">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+          <div className="bg-[#F8F9FA] rounded-2xl p-3.5 space-y-2.5 border border-black/5">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <div className="text-[12.5px] font-extrabold text-secondary">موقع المتجر على الخريطة</div>
+                <div className="text-[11px] text-secondary/50">
+                  {form.locationEnabled !== false
+                    ? (typeof form.lat === 'number' && typeof form.lng === 'number'
+                        ? 'مفعّل (' + form.lat + ', ' + form.lng + ')'
+                        : 'مفعّل — لم يتم التقاط إحداثيات بعد')
+                    : 'متوقف — لن يظهر زر خرائط جوجل للعملاء'}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  const next = !(form.locationEnabled !== false)
+                  setForm((prev) => ({
+                    ...prev,
+                    locationEnabled: next,
+                    lat: next ? prev.lat : null,
+                    // سيتم مسح coords عند الضغط على زر الإيقاف إن أردت
+                    lng: next ? prev.lng : null,
+                  }))
+                  if (!next && typeof setCoords === 'function') setCoords(null);
+                  setLocMsg(next ? 'تم تفعيل خيار الموقع' : 'تم إيقاف خيار الموقع')
+                }}
+                className={
+                  form.locationEnabled !== false
+                    ? 'px-3 py-1.5 rounded-xl text-[11.5px] font-extrabold bg-emerald-600 text-white'
+                    : 'px-3 py-1.5 rounded-xl text-[11.5px] font-extrabold bg-secondary/15 text-secondary'
+                }
+              >
+                {form.locationEnabled !== false ? 'مفعّل (إيقاف)' : 'متوقف (تفعيل)'}
+              </button>
+            </div>
+
+            {form.locationEnabled !== false ? (
+              <div className="flex items-center justify-between gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={captureStoreLocation}
+                  disabled={locLoading}
+                  className="bg-primary/10 text-primary rounded-xl px-3 py-2 text-[11.5px] font-extrabold"
+                >
+                  {locLoading ? 'جارٍ الالتقاط...' : 'تحديد موقعي الآن'}
+                </button>
+                {typeof form.lat === 'number' && typeof form.lng === 'number' ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setForm((prev) => ({ ...prev, lat: null, lng: null }))
+                      if (typeof setCoords === 'function') setCoords(null);
+                      setLocMsg('تم مسح الإحداثيات المحفوظة')
+                    }}
+                    className="text-[11px] font-bold text-red-600 px-2 py-1"
+                  >
+                    مسح الإحداثيات
+                  </button>
+                ) : null}
+              </div>
+            ) : null}
+
+            {locMsg ? <div className="text-[11px] font-bold text-primary">{locMsg}</div> : null}
+          </div>
+
+            <button
+              type="button"
+              onClick={deleteStore}
+              disabled={busy || deletingStore}
+              className="w-full rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-[12.5px] font-extrabold text-red-700 disabled:opacity-50"
+            >
+              {deletingStore ? 'جارٍ مسح المتجر…' : 'مسح المتجر نهائياً'}
+            </button>
+          </div>
+          </div>
+          </div>
+          </div>
+          </div>
+          </div>
+          </div>
+        ) : null}
       </Sheet>
 
       <Sheet
@@ -545,7 +839,7 @@ export default function MerchantPage() {
               {pImage ? <img src={pImage} alt="" className="w-full h-full object-cover" /> : <ImagePlus size={20} />}
             </span>
             <span className="text-[12px] font-extrabold text-primary">{pUploading ? 'جارٍ الرفع…' : pImage ? 'تغيير صورة المنتج' : 'ارفع صورة المنتج'}</span>
-            <input type="file" accept="image/*" className="hidden" onChange={(e) => uploadProductImage(e.target.files?.[0])} />
+            <input type="file" accept="image/*" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; uploadProductImage(f) }} />
           </label>
           <Field label="اسم المنتج" required>
             <Input value={pName} onChange={(e) => setPName(e.target.value)} placeholder="مثال: أرز يمني فاخر" />

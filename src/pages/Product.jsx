@@ -34,28 +34,46 @@ export default function ProductPage() {
 
   useEffect(() => {
     if (!user || !id) return
-    db.get('favorites', id)
-      .then((row) => setFav(!!row))
+    const favKey = `${user.id || 'anon'}_${id}`
+    Promise.all([
+      db.get('favorites', favKey).catch(() => null),
+      db.get('favorites', id).catch(() => null),
+    ])
+      .then(([r1, r2]) => setFav(Boolean(r1 || r2)))
       .catch(() => setFav(false))
   }, [user?.id, id])
 
   async function toggleFav() {
-    if (!auth.isAuthenticated()) {
+    if (!user) {
       await auth.signIn()
       return
     }
+    if (!id || !product) return
+    const favKey = `${user.id || 'anon'}_${id}`
     try {
       if (fav) {
-        await db.delete('favorites', id)
+        await db.delete('favorites', favKey).catch(() => {})
+        await db.delete('favorites', id).catch(() => {})
         setFav(false)
         notify('أُزيل من المفضلة', 'info')
       } else {
-        await db.insert('favorites', { productId: id, name: product.name, price: product.price, image: product.image, storeName: product.storeName }, id)
+        const payload = {
+          productId: id,
+          userId: user.id,
+          name: product.name,
+          price: product.price,
+          image: product.image,
+          storeName: product.storeName,
+        }
+        await db.delete('favorites', favKey).catch(() => {})
+        await db.insert('favorites', payload, favKey)
         setFav(true)
         notify('أُضيف إلى المفضلة')
       }
     } catch (e) {
-      notify('تعذّر تحديث المفضلة', 'error')
+      console.error('FAV_ERROR:', e)
+      const msg = e?.message || e?.details || ''
+      notify(msg ? `تعذّر تحديث المفضلة: ${msg}` : 'تعذّر تحديث المفضلة', 'error')
     }
   }
 
@@ -78,7 +96,12 @@ export default function ProductPage() {
           <ChevronLeft size={18} className="rotate-180" />
         </button>
         <button onClick={toggleFav} className="absolute top-[calc(env(safe-area-inset-top,0px)+12px)] left-3 w-10 h-10 rounded-full bg-white/90 backdrop-blur flex items-center justify-center soft-shadow">
-          <Heart size={18} className={fav ? 'text-primary' : 'text-secondary/50'} fill={fav ? '#F47721' : 'none'} />
+          <Heart
+            size={18}
+            className={fav ? 'text-[#F47721] transition-colors' : 'text-secondary/50 transition-colors'}
+            color={fav ? '#F47721' : 'currentColor'}
+            fill={fav ? '#F47721' : 'none'}
+          />
         </button>
         {Number(product.oldPrice) > Number(product.price) ? (
           <span className="absolute bottom-3 right-3 bg-primary text-white text-[11px] font-extrabold rounded-full px-2.5 py-1">

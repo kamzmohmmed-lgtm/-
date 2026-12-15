@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
-import { ChevronLeft, Phone, MapPin, Truck, Clock, Store as StoreIcon, Search } from 'lucide-react'
+import { ChevronLeft, Phone, MapPin, Truck, Clock, Store as StoreIcon, Search, ExternalLink } from 'lucide-react'
 import { db } from '../lib/db'
 import { useLiveShared } from '../lib/useLive'
 import { useApp } from '../context/AppContext'
@@ -40,15 +40,34 @@ export default function StorePage() {
   if (!store)
     return (
       <div className="min-h-full bg-white">
-        <EmptyState icon={StoreIcon} title="المتجر غير موجود" body="قد يكون المتجر قد أُغلق أو تغيّر رابطه." action={<button onClick={() => navigate('/home')} className="bg-primary text-white rounded-2xl px-4 py-2.5 text-[12.5px] font-extrabold">الرئيسية</button>} />
+        <EmptyState
+          icon={StoreIcon}
+          title="المتجر غير موجود"
+          body="قد يكون المتجر قد أُغلق أو تغيّر رابطه."
+          action={
+            <button onClick={() => navigate('/home')} className="bg-primary text-white rounded-2xl px-4 py-2.5 text-[12.5px] font-extrabold">
+              الرئيسية
+            </button>
+          }
+        />
       </div>
     )
+
+  const hasCoords =
+    (store.locationEnabled !== false && store.location_enabled !== false) &&
+    Number.isFinite(Number(store.lat)) &&
+    Number.isFinite(Number(store.lng)) &&
+    !Number.isNaN(store.lat) &&
+    !Number.isNaN(store.lng)
 
   return (
     <div className="min-h-full bg-[#F7F5F2] pb-10">
       <div className="relative">
         <ImgBox src={store.cover} alt={store.name} className="w-full h-40 md:h-56" rounded="rounded-none" fallbackIcon={StoreIcon} />
-        <button onClick={() => navigate(-1)} className="absolute top-[calc(env(safe-area-inset-top,0px)+12px)] right-3 w-10 h-10 rounded-full bg-white/90 backdrop-blur flex items-center justify-center soft-shadow">
+        <button
+          onClick={() => navigate(-1)}
+          className="absolute top-[calc(env(safe-area-inset-top,0px)+12px)] right-3 w-10 h-10 rounded-full bg-white/90 backdrop-blur flex items-center justify-center soft-shadow"
+        >
           <ChevronLeft size={18} className="rotate-180" />
         </button>
       </div>
@@ -92,8 +111,32 @@ export default function StorePage() {
             </div>
           </div>
 
+          <div className="mt-2.5 bg-[#F8F9FA] rounded-2xl p-3 flex items-center justify-between gap-2">
+            <div className="min-w-0">
+              <div className="text-[10.5px] text-secondary/45">مكان المتجر</div>
+              <div className="text-[12px] font-extrabold truncate">
+                {[store.governorate, store.district, store.locationNote].filter(Boolean).join(' - ') || 'غير محدد'}
+              </div>
+            </div>
+            {hasCoords ? (
+              <a
+                href={`https://www.google.com/maps/search/?api=1&query=${Number(store.lat)},${Number(store.lng)}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="shrink-0 bg-primary text-white rounded-xl px-3 py-2 flex items-center gap-1.5 text-[11.5px] font-extrabold"
+              >
+                <MapPin size={14} />
+                <span>خرائط جوجل</span>
+                <ExternalLink size={12} />
+              </a>
+            ) : null}
+          </div>
+
           {store.phone ? (
-            <a href={`tel:${store.phone}`} className="mt-2 w-full bg-primary/10 text-primary rounded-2xl py-2.5 flex items-center justify-center gap-2 text-[12.5px] font-extrabold">
+            <a
+              href={`tel:${store.phone}`}
+              className="mt-2 w-full bg-primary/10 text-primary rounded-2xl py-2.5 flex items-center justify-center gap-2 text-[12.5px] font-extrabold"
+            >
               <Phone size={15} /> اتصال بالمتجر
             </a>
           ) : null}

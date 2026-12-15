@@ -38,10 +38,51 @@ const NEXT_STEP = {
 
 export default function OrderDetail() {
   const { id } = useParams()
+  const { data: _privacyStores } = useLiveShared('stores')
   const navigate = useNavigate()
   const { user, notify, profile } = useApp()
   const { data: orders, loading } = useLiveShared('orders', { order: '-createdAt' })
-  const order = useMemo(() => (orders || []).find((o) => o.id === id), [orders, id])
+  const order = useMemo(() => (orders || []).find((o) => String(o.id) === String(id) || (o.orderNumber && String(o.orderNumber) === String(id))), [orders, id])
+
+  const _ownedStoreIds = new Set(
+    (_privacyStores || [])
+      .filter((s) => {
+        if (!user?.id) return false
+        const uid = String(user.id).trim()
+        return (
+          String(s.ownerId || '').trim() === uid ||
+          String(s.userId || '').trim() === uid ||
+          String(s.merchantId || '').trim() === uid
+        )
+      })
+      .map((s) => String(s.id))
+  )
+
+  const isMerchant = Boolean(
+    order &&
+    user &&
+    (
+      (user.id && (
+        String(order.storeOwnerId || '').trim() === String(user.id).trim() ||
+        String(order.merchantId || '').trim() === String(user.id).trim()
+      )) ||
+      (order.storeId && _ownedStoreIds.has(String(order.storeId)))
+    )
+  )
+
+  const isCustomer = Boolean(
+    order &&
+    user &&
+    (
+      (user.id && (
+        String(order.customerId || '').trim() === String(user.id).trim() ||
+        String(order.userId || '').trim() === String(user.id).trim() ||
+        String(order.customer?.id || '').trim() === String(user.id).trim()
+      )) ||
+      (user.phone && (order.customerPhone || order.phone || order.customer?.phone) &&
+        String(user.phone).replace(/\D+/g, '') === String(order.customerPhone || order.phone || order.customer?.phone).replace(/\D+/g, ''))
+    )
+  )
 
   const [busy, setBusy] = useState(false)
   const [reviewOpen, setReviewOpen] = useState(false)
@@ -49,8 +90,11 @@ export default function OrderDetail() {
   const [comment, setComment] = useState('')
   const invoiceRef = useRef(null)
 
-  if (loading && !order) return <div className="min-h-full bg-white"><Spinner label="جارٍ تحميل الطلب…" /></div>
-  if (!order)
+  if (loading && !order) {
+    return <div className="min-h-full bg-white"><Spinner label="جارٍ تحميل الطلب…" /></div>
+  }
+
+  if (!order) {
     return (
       <div className="min-h-full bg-white">
         <EmptyState
@@ -61,9 +105,28 @@ export default function OrderDetail() {
         />
       </div>
     )
+  }
 
-  const isMerchant = user && (order.storeOwnerId === user.id)
-  const isCustomer = user && order.customerId === user.id
+  if (!isMerchant && !isCustomer) {
+    return (
+      <div className="min-h-full bg-[#F7F5F2] flex items-center justify-center p-6 text-center">
+        <div className="max-w-sm w-full bg-white rounded-3xl soft-shadow p-6 space-y-3">
+          <div className="text-base font-extrabold text-secondary">هذا الطلب خاص</div>
+          <div className="text-xs text-secondary/65 leading-relaxed">
+            لا يمكن عرض تفاصيل هذا الطلب إلا لصاحب الطلب أو التاجر المعني فقط.
+          </div>
+          <button
+            type="button"
+            onClick={() => navigate('/orders')}
+            className="w-full rounded-2xl bg-primary text-white py-2.5 text-xs font-extrabold"
+          >
+            العودة إلى طلباتي
+          </button>
+        </div>
+      </div>
+    )
+  }
+
   const st = statusInfo(order.status)
   const pay = order.payment || {}
   const payInfo = PAYMENT_STATUS[pay.status] || PAYMENT_STATUS.unpaid
@@ -108,12 +171,125 @@ export default function OrderDetail() {
   }
 
   async function downloadInvoice() {
+    if (!order || busy) return
+    setBusy(true)
     try {
-      const file = await docs.pdfFromElement(invoiceRef.current, { size: 'A4', filename: `invoice-${order.invoiceNo || order.orderNo}.pdf` })
-      await download.saveFile(file, `invoice-${order.invoiceNo || order.orderNo}.pdf`)
-      notify('تم إنشاء الفاتورة')
-    } catch (e) {
-      notify('تعذّر إنشاء الفاتورة', 'error')
+      const items = Array.isArray(order.items) ? order.items : []
+      const rowsHtml = items.length
+        ? items.map((it, idx) => {
+            const qty = Number(it.qty || it.quantity || 1)
+            const price = Number(it.price || 0)
+            return `
+              <tr>
+                <td>${idx + 1}</td>
+                <td>${it.name || it.title || 'منتج'}</td>
+                <td style="text-align:center">${qty}</td>
+                <td style="text-align:left">${price.toLocaleString()} ريال</td>
+                <td style="text-align:left">${(qty * price).toLocaleString()} ريال</td>
+              </tr>
+            `
+          }).join('')
+        : `<tr><td colspan="5" style="text-align:center">لا توجد منتجات مفصلة</td></tr>`
+
+      const subtotal = Number(order.subtotal || order.total || 0)
+      const delivery = Number(order.deliveryFee || 0)
+      const total = Number(order.total || (subtotal + delivery) || 0)
+      const invNo = order.invoiceNo || `INV-${String(order.id || '').slice(-6) || '001'}`
+
+      const html = `<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8" />
+  <title>فاتورة ${order.orderNo || order.id}</title>
+  <style>
+    body { font-family: Tahoma, Arial, sans-serif; background:#ffffff; color:#172B3A; margin:0; padding:24px; }
+    .box { max-width:720px; margin:0 auto; border:1px solid #e5e7eb; border-radius:14px; padding:24px; }
+    .top { display:flex; justify-content:space-between; align-items:flex-start; border-bottom:2px solid #f97316; padding-bottom:14px; margin-bottom:18px; }
+    .brand { font-size:22px; font-weight:800; color:#f97316; }
+    .sub { font-size:12px; color:#6b7280; margin-top:4px; }
+    .grid { display:grid; grid-template-columns:1fr 1fr; gap:14px; font-size:13px; margin-bottom:18px; }
+    .card { background:#f9fafb; border-radius:10px; padding:12px; line-height:1.8; }
+    table { width:100%; border-collapse:collapse; font-size:13px; margin-top:8px; }
+    th { background:#f97316; color:#fff; padding:9px 8px; text-align:right; }
+    td { padding:8px; border-bottom:1px solid #e5e7eb; }
+    .summary { margin-top:16px; text-align:left; font-size:14px; line-height:1.9; }
+    .total { font-size:17px; font-weight:800; color:#172B3A; border-top:1px solid #d1d5db; padding-top:8px; margin-top:6px; }
+    @media print { body { padding:0; } .box { border:none; } }
+  </style>
+</head>
+<body>
+  <div class="box">
+    <div class="top">
+      <div>
+        <div class="brand">خدمتي</div>
+        <div class="sub">فاتورة إلكترونية</div>
+      </div>
+      <div style="text-align:left;font-size:12px;line-height:1.7">
+        <div><strong>رقم الفاتورة:</strong> ${invNo}</div>
+        <div><strong>رقم الطلب:</strong> ${order.orderNo || order.id}</div>
+      </div>
+    </div>
+    <div class="grid">
+      <div class="card">
+        <div><strong>بيانات العميل</strong></div>
+        <div>الاسم: ${order.customerName || 'عميل'}</div>
+        <div>الجوال: ${order.customerPhone || '—'}</div>
+        <div>العنوان: ${order.address || order.deliveryAddress || '—'}</div>
+      </div>
+      <div class="card">
+        <div><strong>بيانات التاجر</strong></div>
+        <div>المتجر: ${order.storeName || '—'}</div>
+        <div>الحالة: ${order.status || '—'}</div>
+      </div>
+    </div>
+    <table>
+      <thead>
+        <tr>
+          <th>#</th>
+          <th>المنتج</th>
+          <th style="text-align:center">الكمية</th>
+          <th style="text-align:left">سعر الوحدة</th>
+          <th style="text-align:left">الإجمالي</th>
+        </tr>
+      </thead>
+      <tbody>${rowsHtml}</tbody>
+    </table>
+    <div class="summary">
+      <div>المجموع الفرعي: <strong>${subtotal.toLocaleString()} ريال</strong></div>
+      <div>التوصيل: <strong>${delivery.toLocaleString()} ريال</strong></div>
+      <div class="total">المبلغ النهائي: ${total.toLocaleString()} ريال</div>
+    </div>
+  </div>
+  <script>
+    window.onload = function() {
+      setTimeout(function() { window.print(); }, 250);
+    };
+  </script>
+</body>
+</html>`
+
+      const win = window.open('', '_blank')
+      if (win && win.document) {
+        win.document.open()
+        win.document.write(html)
+        win.document.close()
+        notify?.('تم فتح الفاتورة للطباعة أو الحفظ كـ PDF')
+      } else {
+        const blob = new Blob([html], { type: 'text/html;charset=utf-8' })
+        const url = URL.createObjectURL(blob)
+        const a = document.createElement('a')
+        a.href = url
+        a.download = `فاتورة-${order.orderNo || order.id}.html`
+        document.body.appendChild(a)
+        a.click()
+        a.remove()
+        setTimeout(() => URL.revokeObjectURL(url), 1500)
+        notify?.('تم تنزيل ملف الفاتورة الإلكترونية')
+      }
+    } catch (err) {
+      notify?.(`تعذر فتح الفاتورة: ${err?.message || 'حاول مرة أخرى'}`)
+    } finally {
+      setBusy(false)
     }
   }
 
@@ -121,6 +297,8 @@ export default function OrderDetail() {
     setBusy(true)
     try {
       await db.insertShared('reviews', {
+        customerId: user?.id || null,
+        customerPhone: user?.phone || null,
         storeId: order.storeId,
         orderId: order.id,
         rating,
@@ -141,7 +319,9 @@ export default function OrderDetail() {
     <div className="min-h-full bg-[#F7F5F2] pb-10">
       <div className="bg-white border-b border-black/5 pt-[env(safe-area-inset-top,0px)]">
         <div className="max-w-3xl mx-auto px-4 py-3 flex items-center gap-2">
-          <button onClick={() => navigate('/orders')} className="w-9 h-9 rounded-full bg-[#F7F5F2] flex items-center justify-center">
+          <button
+            onClick={() => navigate(-1)}
+            className="w-9 h-9 rounded-full bg-[#F7F5F2] flex items-center justify-center">
             <ChevronLeft size={17} className="rotate-180" />
           </button>
           <h1 className="text-[16px] font-extrabold flex-1">طلب {order.orderNo}</h1>

@@ -1,3 +1,4 @@
+const MAX_BODY_BYTES = 16384;
 import http from "node:http";
 import crypto from "node:crypto";
 import fs from "node:fs";
@@ -165,13 +166,23 @@ async function startWhatsApp() {
 }
 
 function sendJson(res, statusCode, payload) {
-  res.writeHead(statusCode, { "Content-Type": "application/json; charset=utf-8" });
-  res.end(JSON.stringify(payload));
+  if (res.writableEnded || res.destroyed) return;
+  try {
+    const body = JSON.stringify(payload);
+    res.writeHead(statusCode, {
+      "Content-Type": "application/json; charset=utf-8",
+      "Content-Length": Buffer.byteLength(body, "utf8"),
+    });
+    res.end(body);
+  } catch (e) {
+    console.error("sendJson error:", e?.message || e);
+  }
 }
 
 function readJsonBody(req) {
   return new Promise((resolve, reject) => {
     let body = "";
+    let size = 0;
     req.on("data", (chunk) => {
       size += chunk.length;
       if (size > MAX_BODY_BYTES) {

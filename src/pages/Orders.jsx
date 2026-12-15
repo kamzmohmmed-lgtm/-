@@ -4,6 +4,7 @@ import { ReceiptText, LogIn, ChevronLeft } from 'lucide-react'
 import AppHeader from '../components/AppHeader'
 import AuthModal from '../components/AuthModal.jsx'
 import { Btn, EmptyState, Spinner } from '../components/ui'
+import { db } from '../lib/db'
 import { useLiveShared } from '../lib/useLive'
 import { useApp } from '../context/AppContext'
 import { money, shortDate } from '../api'
@@ -13,10 +14,30 @@ export default function OrdersPage() {
   const navigate = useNavigate()
   const { user, notify } = useApp()
   const [authModalOpen, setAuthModalOpen] = useState(false)
+  const [customerClearedIds, setCustomerClearedIds] = useState([])
+
+  async function hideOrderForCustomerOnly(orderObj) {
+    if (!orderObj?.id) return
+    setCustomerClearedIds((prev) => (prev.includes(orderObj.id) ? prev : [...prev, orderObj.id]))
+    try {
+      if (typeof db?.updateShared === 'function') {
+        await db.updateShared('orders', orderObj.id, { hiddenForCustomer: true })
+      }
+    } catch (_) {}
+    notify?.('تم مسح الطلب من طلباتك')
+  }
   const [tab, setTab] = useState('current')
   const { data: orders, loading } = useLiveShared('orders', { order: '-createdAt' })
 
-  const mine = useMemo(() => (orders || []).filter((o) => !user || o.customerId === user.id || o.storeOwnerId === user.id), [orders, user])
+  const mine = useMemo(() => {
+    if (!user?.id && !user?.phone) return []
+    return (orders || []).filter((o) => {
+      if (o?.hiddenForCustomer || customerClearedIds.includes(o.id)) return false
+      const byId = user?.id && (o.customerId === user.id || o.userId === user.id)
+      const byPhone = user?.phone && o.customerPhone && String(o.customerPhone).trim() === String(user.phone).trim()
+      return Boolean(byId || byPhone)
+    })
+  }, [orders, user])
 
   const current = mine.filter((o) => !['delivered', 'rejected', 'cancelled'].includes(o.status))
   const past = mine.filter((o) => ['delivered', 'rejected', 'cancelled'].includes(o.status))
@@ -75,7 +96,7 @@ export default function OrdersPage() {
               return (
                 <button
                   key={o.id}
-                  onClick={() => navigate(`/orders/${o.id}`)}
+                  onClick={() => navigate(`/order/${o.id}`)}
                   className="w-full bg-white rounded-2xl soft-shadow p-4 text-right flex items-center gap-3 active:scale-[0.99] transition"
                 >
                   <div className="w-11 h-11 rounded-2xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
