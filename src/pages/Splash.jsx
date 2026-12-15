@@ -34,8 +34,8 @@ export default function Splash() {
       <div className="absolute inset-0 opacity-[0.04]" style={{ backgroundImage: 'repeating-linear-gradient(45deg, #172B3A 0 2px, transparent 2px 14px)' }} />
 
       <div className="relative flex flex-col items-center text-center">
-        <div className="w-32 h-32 rounded-[32px] bg-white shadow-md border border-black/5 flex items-center justify-center p-3">
-          <Logo className="w-full h-full object-contain" alt="خدمتي" />
+        <div className="w-32 h-32 rounded-[32px] overflow-hidden shadow-md border border-black/5">
+          <Logo className="w-full h-full object-cover" alt="خدمتي" />
         </div>
 
         <h1 className="mt-7 text-4xl font-extrabold kh-text-grad tracking-tight anim-fade-up" style={{ animationDelay: '0.12s' }}>

@@ -30,7 +30,7 @@ export default function LocationPage() {
       <div className="bg-[#172B3A] text-white px-5 pt-[calc(env(safe-area-inset-top,0px)+1.5rem)] pb-8 rounded-b-[36px] relative overflow-hidden">
         <div className="absolute -left-10 -bottom-14 w-44 h-44 rounded-full bg-[#F47721]/25 blur-2xl" />
         <div className="flex items-center gap-3 relative">
-          <Logo className="w-12 h-12 object-contain bg-white rounded-2xl p-1.5 shadow" />
+          <Logo className="w-12 h-12 object-cover rounded-2xl shadow" />
           <div>
             <div className="text-xl font-extrabold leading-none">أهلاً بك في <span className="kh-text-grad">خِدمتي</span></div>
             <div className="text-[12px] text-white/65 mt-1">اختر موقعك لنعرض لك المتاجر القريبة منك</div>
