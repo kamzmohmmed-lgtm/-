@@ -31,8 +31,14 @@ jobs:
         run: |
           python3 -c '
           import os, shutil
-          src = "new_icon.png" if os.path.exists("new_icon.png") else "public/images/khidmati_logo.png"
-          assert os.path.exists(src), f"Missing source icon: {src}"
+          candidates = [
+              "public/images/khidmati_logo.png",
+              "new_icon.png",
+              "resources/icon.png",
+              "public/icon-192.png"
+          ]
+          src = next((c for c in candidates if os.path.exists(c)), None)
+          assert src is not None, "No icon source file found"
           folders = ["mipmap-mdpi", "mipmap-hdpi", "mipmap-xhdpi", "mipmap-xxhdpi", "mipmap-xxxhdpi"]
           names = ["ic_launcher.png", "ic_launcher_foreground.png", "ic_launcher_round.png", "ic_launcher_background.png"]
           for folder in folders:
@@ -40,7 +46,7 @@ jobs:
               os.makedirs(out_dir, exist_ok=True)
               for fname in names:
                   shutil.copyfile(src, os.path.join(out_dir, fname))
-          print("ICONS_COPIED_NO_PIL")
+          print("SYNCED_FROM:", src)
           '
       - name: Build web app
         run: npm run build
