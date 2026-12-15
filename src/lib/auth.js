@@ -225,8 +225,34 @@ function getWaServerBaseUrl() {
   return ""
 }
 
+let _waUrlCache = "";
+let _waUrlTime = 0;
+const normWa = (v) => String(v || "").trim().replace(/\/+$/, "");
+function getLocalWaFallback() {
+  try { const x = localStorage.getItem("khidmati_wa_server_url"); if (normWa(x)) return normWa(x); } catch {}
+  if (normWa(import.meta.env?.VITE_WA_SERVER_URL)) return normWa(import.meta.env.VITE_WA_SERVER_URL);
+  return (window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1") ? "http://localhost:3001" : "";
+}
+async function resolveWaServerBaseUrl() {
+  const now = Date.now();
+  if (_waUrlCache && now - _waUrlTime < 15000) return _waUrlCache;
+  try {
+    if (supabase?.from) {
+      const { data, error } = await supabase.from("app_records_v2").select("data, updated_at").eq("collection_name", "wa_config").order("updated_at", { ascending: false }).limit(1);
+      if (!error && data?.[0]?.data?.url && normWa(data[0].data.url)) {
+        _waUrlCache = normWa(data[0].data.url);
+        _waUrlTime = now;
+        try { localStorage.setItem("khidmati_wa_server_url", _waUrlCache); } catch {}
+        return _waUrlCache;
+      }
+    }
+  } catch {}
+  const fb = getLocalWaFallback();
+  if (fb) { _waUrlCache = fb; _waUrlTime = now; }
+  return fb;
+}
 async function postWaEndpoint(endpointPath, payload) {
-  const base = getWaServerBaseUrl()
+  const base = await resolveWaServerBaseUrl()
   const cleanPath = endpointPath.startsWith("/") ? endpointPath : `/${endpointPath}`
   const targetUrl = base ? `${base}${cleanPath}` : cleanPath
   const res = await fetch(targetUrl, {
