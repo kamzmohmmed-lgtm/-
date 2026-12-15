@@ -208,6 +208,12 @@ async function isEmailAlreadyRegisteredInRecords(email) {
 }
 
 function getWaServerBaseUrl() {
+  try {
+    const saved = localStorage.getItem("khidmati_wa_server_url")
+    if (saved && String(saved).trim()) {
+      return String(saved).trim().replace(/\/+$/, "")
+    }
+  } catch {}
   const envUrl = import.meta.env?.VITE_WA_SERVER_URL
   if (envUrl && String(envUrl).trim()) {
     return String(envUrl).trim().replace(/\/+$/, "")
